@@ -1,5 +1,9 @@
 # Novedades
 
+## 0.2.2
+- En «Neón», «Ola» y «Océano», cada color nuevo cruza la barra de la gráfica
+- En esos efectos cada color dura más, para que le dé tiempo a cruzar
+
 ## 0.2.1
 - En «Recorrido», la luz cruza la barra de la gráfica de punta a punta
 - El dibujo 3D también enseña la luz cruzando la barra

@@ -131,16 +131,17 @@ pub fn frame_with(l: &Lighting, t: f32, breath: Breath) -> Option<Lighting> {
         // Hacia atrás (rojo, violeta, azul…): es el sentido del teclado, que no se puede cambiar.
         Effect::ColorCycle => wheel(-t / CYCLE_S),
         // El color aguanta quieto y cambia deprisa: así se ve avanzar el cambio de pieza en pieza.
-        Effect::Wave => along(&WAVE, t / WAVE_S, 0.86),
+        Effect::Wave | Effect::Ocean | Effect::Neon => {
+            let (colors, hold) = steps(l.effect)?;
+            along(colors, t / period(l.effect) as f32, hold)
+        }
         Effect::Aurora => wheel(0.58 + 0.2 * (std::f32::consts::TAU * t / AURORA_S).sin()),
         Effect::Fire => {
             let wave = |k: f32, at: f32| (std::f32::consts::TAU * (k * t / FIRE_S + at)).sin();
             let k = 0.5 + 0.5 * (0.5 * wave(7.0, 0.0) + 0.3 * wave(17.0, 0.4) + 0.2 * wave(31.0, 0.1));
             if k < 0.5 { mix(FIRE[0], FIRE[1], k * 2.0) } else { mix(FIRE[1], FIRE[2], k * 2.0 - 1.0) }
         }
-        Effect::Ocean => along(&OCEAN, t / OCEAN_S, 0.6),
         Effect::Sunset => along(&SUNSET, t / SUNSET_S, 0.0),
-        Effect::Neon => along(&NEON, t / NEON_S, 0.65),
         Effect::Party => along(&PARTY, t / PARTY_S, 0.6),
         Effect::Chase => {
             // Se enciende de golpe, deja una estela corta y se apaga del todo. Un LED al 10 % ya
@@ -224,13 +225,28 @@ fn run_time(e: Effect) -> f64 {
     }
 }
 
+/// Colores de los efectos que avanzan color a color y qué parte de cada uno se queda quieto.
+fn steps(e: Effect) -> Option<(&'static [Rgb], f32)> {
+    match e {
+        Effect::Wave => Some((&WAVE, 0.86)),
+        Effect::Ocean => Some((&OCEAN, 0.6)),
+        Effect::Neon => Some((&NEON, 0.65)),
+        _ => None,
+    }
+}
+
+/// ¿Deja este efecto que la luz recorra la barra? Tiene que haber un rato en que nada más cambie.
+pub fn crosses(e: Effect) -> bool {
+    e == Effect::Chase || steps(e).is_some()
+}
+
 /// Reloj común de las animaciones. Lleva por dónde va cada efecto, así que cambiar la velocidad
 /// lo acelera o frena desde donde está en vez de saltar a otro punto.
 #[derive(Debug, Clone, Default)]
 pub struct Player {
     pub tuning: Tuning,
-    /// Turno de la barra que la luz recorre de punta a punta en el recorrido, si hay una.
-    pub bar: Option<f32>,
+    /// Efecto y turno de la barra que la luz recorre de punta a punta, si hay una.
+    pub bar: Option<(Effect, f32)>,
     phase: std::collections::BTreeMap<&'static str, f64>,
     last: Option<f64>,
     /// Tiempo perdido en paradas, que se recupera poco a poco para no salirse del compás.
@@ -242,34 +258,71 @@ impl Player {
         Player { tuning, ..Default::default() }
     }
 
-    /// Lo que se alarga la vuelta para que la barra vaya sola.
-    fn pause(&self) -> f64 {
-        SWEEP_LEAD - SWEEP_GAP + SWEEP_S * self.tuning.rate(Effect::Chase)
+    /// Turno de la barra en este efecto.
+    fn bar_in(&self, e: Effect) -> Option<f32> {
+        self.bar.filter(|b| b.0 == e).map(|b| b.1)
+    }
+
+    /// Segundos entre la primera pieza y la última. Con la barra, siempre antes del color siguiente.
+    fn run(&self, e: Effect) -> f64 {
+        match steps(e).filter(|_| self.bar_in(e).is_some()) {
+            Some((c, _)) => run_time(e).min(0.95 * period(e) / c.len() as f64),
+            None => run_time(e),
+        }
+    }
+
+    /// Lo que se alarga la vuelta, o cada color, para que la barra vaya sola.
+    fn pause(&self, e: Effect) -> f64 {
+        let sweep = SWEEP_S * self.tuning.rate(e);
+        match steps(e) {
+            // Cruza, y entonces empieza a cambiar la pieza siguiente (que va una décima de vuelta detrás).
+            Some((c, hold)) => sweep + period(e) / c.len() as f64 * (1.0 - hold as f64) - 0.1 * self.run(e),
+            None => SWEEP_LEAD - SWEEP_GAP + sweep,
+        }
     }
 
     /// Segundos de una vuelta entera del efecto.
     fn lap(&self, e: Effect) -> f64 {
-        if e == Effect::Chase && self.bar.is_some() { period(e) + self.pause() } else { period(e) }
+        let times = steps(e).map_or(1, |s| s.0.len()) as f64;
+        if self.bar_in(e).is_some() { period(e) + times * self.pause(e) } else { period(e) }
     }
 
     /// Tiempo del efecto en la pieza que tiene el turno `place`.
     fn local(&self, e: Effect, place: f32) -> f64 {
-        let late = match self.bar.filter(|_| e == Effect::Chase) {
-            Some(b) if place > b => self.pause(),
-            Some(b) if place == b => SWEEP_LEAD,
+        let late = match self.bar_in(e) {
+            Some(b) if place > b => self.pause(e),
+            Some(b) if place == b && e == Effect::Chase => SWEEP_LEAD,
             _ => 0.0,
         };
         let t = self.phase.get(e.id()).copied().unwrap_or(0.0);
-        (t - place as f64 * run_time(e) - late).rem_euclid(self.lap(e))
+        (t - place as f64 * self.run(e) - late).rem_euclid(self.lap(e))
     }
 
-    /// Por dónde va la luz en la barra (0–1), mientras la recorre.
-    pub fn sweep(&self, l: &Lighting, place: f32) -> Option<f32> {
-        if l.effect != Effect::Chase || self.bar != Some(place) {
+    /// En los que avanzan color a color: cuál toca y cuánto hace que llegó.
+    fn step(&self, e: Effect, place: f32) -> Option<(usize, f64)> {
+        let n = steps(e)?.0.len();
+        let one = self.lap(e) / n as f64;
+        let t = self.local(e, place);
+        let i = ((t / one) as usize).min(n - 1);
+        Some((i, t - i as f64 * one))
+    }
+
+    /// ¿Es esta la pieza que la luz recorre de punta a punta?
+    pub fn is_bar(&self, l: &Lighting, place: f32) -> bool {
+        self.bar_in(l.effect) == Some(place)
+    }
+
+    /// Por dónde va la luz en la barra (0–1) y de qué color, mientras la recorre.
+    pub fn sweep(&self, l: &Lighting, place: f32) -> Option<(f32, Rgb)> {
+        if !self.is_bar(l, place) {
             return None;
         }
-        let k = self.local(l.effect, place) / (SWEEP_S * self.tuning.rate(l.effect));
-        (k < 1.0).then_some(k as f32)
+        let (since, color) = match self.step(l.effect, place) {
+            Some((i, since)) => (since, steps(l.effect)?.0[i]),
+            None => (self.local(l.effect, place), l.color),
+        };
+        let k = since / (SWEEP_S * self.tuning.rate(l.effect));
+        (k < 1.0).then_some((k as f32, color))
     }
 
     /// Avanza hasta `now` (segundos). Tras una parada sigue donde estaba, sin saltar.
@@ -300,10 +353,17 @@ impl Player {
 
     /// Color de este instante. `place` (0–1) es el turno de la pieza: 0 es la primera.
     pub fn frame(&self, l: &Lighting, place: f32) -> Option<Lighting> {
+        // La barra la mueve el chip: el resto del tiempo, a oscuras.
+        if self.is_bar(l, place) {
+            return Some(Lighting { effect: Effect::Static, color: Rgb::new(0, 0, 0), brightness: l.brightness });
+        }
         let mut t = self.local(l.effect, place);
-        if l.effect == Effect::Chase && self.bar.is_some() {
-            // La barra la mueve el chip; y en lo que se alarga la vuelta, a oscuras.
-            t = if self.bar == Some(place) { period(l.effect) - 0.01 } else { t.min(period(l.effect) - 0.01) };
+        if self.bar_in(l.effect).is_some() {
+            t = match self.step(l.effect, place) {
+                // Lo que se alarga cada color, se lo pasa quieto.
+                Some((i, since)) => i as f64 * period(l.effect) / steps(l.effect)?.0.len() as f64 + (since - self.pause(l.effect)).max(0.0),
+                None => t.min(period(l.effect) - 0.01),
+            };
         }
         frame_with(l, t as f32, self.tuning.breath)
     }
@@ -481,7 +541,7 @@ mod tests {
             let place = |i: usize| i as f32 * if circle { 1.0 } else { 0.95 } / n as f32;
             for bar in 0..n {
                 let mut p = Player::new(Tuning { speed: [("chase".to_string(), speed)].into(), ..Default::default() });
-                p.bar = Some(place(bar));
+                p.bar = Some((Effect::Chase, place(bar)));
                 let (mut order, mut crossing, mut long) = (vec![], 0, 0);
                 for i in 0..60 * 60 {
                     p.advance(i as f64 / 60.0);
@@ -505,6 +565,56 @@ mod tests {
                 let from = order.iter().position(|k| *k == 0).unwrap();
                 if speed <= 100 {
                     assert_eq!(order[from..from + n], (0..n).collect::<Vec<_>>(), "barra {bar}");
+                }
+            }
+        }
+    }
+
+    /// En los demás efectos en orden: cambia una pieza tras otra, y mientras la luz cruza no cambia ninguna.
+    #[test]
+    fn each_new_colour_also_crosses_the_bar_in_its_turn() {
+        for e in [Effect::Wave, Effect::Ocean, Effect::Neon] {
+            for (speed, circle) in [(100, false), (25, false), (300, false), (100, true)] {
+                let n = 8;
+                let place = |i: usize| i as f32 * if circle { 1.0 } else { 0.95 } / n as f32;
+                for bar in 0..n {
+                    let who = format!("{e:?} a {speed}, barra {bar}");
+                    let mut p = Player::new(Tuning { speed: [(e.id().to_string(), speed)].into(), ..Default::default() });
+                    p.bar = Some((e, place(bar)));
+                    let colors = steps(e).unwrap().0;
+                    let now = |p: &Player| (0..n).filter(|k| *k != bar).map(|k| (k, p.frame(&l(e), place(k)).unwrap().color)).collect::<Vec<_>>();
+                    p.advance(0.0);
+                    let (mut before, mut crossing, mut long, mut order) = (now(&p), 0, 0, vec![]);
+                    for i in 1..60 * 40 {
+                        p.advance(i as f64 / 60.0);
+                        let c = now(&p);
+                        for (k, _) in c.iter().zip(&before).filter(|(a, b)| a.1 != b.1 && colors.contains(&a.1)).map(|(a, _)| a) {
+                            order.push(*k);
+                        }
+                        match p.sweep(&l(e), place(bar)) {
+                            Some((_, color)) => {
+                                if crossing > 0 {
+                                    assert_eq!(c, before, "{who}: algo cambia mientras cruza");
+                                } else {
+                                    order.push(bar);
+                                }
+                                assert!(colors.contains(&color));
+                                if bar > 0 {
+                                    assert!(c.iter().filter(|x| x.0 < bar).all(|x| x.1 == color), "{who}: las de antes ya tienen el color que cruza");
+                                }
+                                crossing += 1;
+                            }
+                            None => long = long.max(std::mem::take(&mut crossing)),
+                        }
+                        before = c;
+                    }
+                    assert!((130..=134).contains(&long), "{who}: {long} fotogramas");
+                    if speed <= 100 {
+                        // De camino a su color puede pasar por otro de la lista: cuenta una vez.
+                        order.dedup();
+                        let from = order.iter().position(|k| *k == 0).unwrap();
+                        assert!(order[from..].windows(2).all(|w| w[1] == (w[0] + 1) % n), "{who}: {order:?}");
+                    }
                 }
             }
         }

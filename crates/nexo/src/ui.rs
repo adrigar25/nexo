@@ -479,12 +479,12 @@ impl Nexo {
         let a = 0.35 + 0.65 * l.brightness as f32 / 100.0;
         self.player.bar = crate::worker::bar_turn(tower::bar(&self.cfg), &self.places, |k| self.store.lighting_for(&DeviceId(k.into())));
         self.player.advance(time);
-        if l.effect == Effect::Chase && self.player.bar == Some(place) {
+        if self.player.is_bar(&l, place) {
             // Pasada la punta sigue contando como cruzada: si no, al apagarse se vería la barra entera.
             let k = self.player.sweep(&l, place);
             self.animating = true;
-            self.crossing = Some((k.unwrap_or(1.5), time));
-            return Lit { color: Some(rgb32(l.color)), a: if k.is_some() { a } else { 0.0 } };
+            self.crossing = Some((k.map_or(1.5, |k| k.0), time));
+            return Lit { color: Some(rgb32(k.map_or(l.color, |k| k.1))), a: if k.is_some() { a } else { 0.0 } };
         }
         let Some(f) = self.player.frame(&l, place) else { return Lit { color: Some(rgb32(l.color)), a } };
         self.animating = true;
