@@ -24,13 +24,14 @@ pub fn watch(dry_run: bool) {
             }
             if selfupdate::ready(&dir).is_none() {
                 next = Instant::now() + selfupdate::EVERY;
-                match selfupdate::latest() {
+                let r = match selfupdate::latest() {
                     Ok(m) if selfupdate::is_newer(selfupdate::VERSION, &m.version) && !selfupdate::failed(&dir, &m.version) => {
-                        if let Err(e) = selfupdate::download(&dir, &m) {
-                            crate::log(&format!("actualizar a {}: {e}", m.version));
-                        }
+                        selfupdate::download(&dir, &m).inspect_err(|e| crate::log(&format!("actualizar a {}: {e}", m.version)))
                     }
-                    _ => {}
+                    r => r.map(|_| ()),
+                };
+                if let Err(e) = r {
+                    next = Instant::now() + e.wait();
                 }
             }
             // El cambio apaga Nexo un instante: mejor cuando nadie usa el PC.

@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 pub const LONG_REPORT: u8 = 0x11;
 pub const LONG_LEN: usize = 20;
 pub const SW_ID: u8 = 0x0A;
+/// Con este preguntan las versiones: así sus respuestas no se confunden con las de la batería o el DPI.
+pub const VERSIONS_SW_ID: u8 = 0x0E;
 const TIMEOUT: Duration = Duration::from_millis(1000);
 const SLICE_MS: i32 = 20;
 
@@ -31,6 +33,11 @@ impl HidppDevice {
 
     pub fn with_short_reader(mut self, short: Box<dyn HidTransport>) -> HidppDevice {
         self.short = Some(short);
+        self
+    }
+
+    pub fn with_sw_id(mut self, sw: u8) -> HidppDevice {
+        self.sw = sw;
         self
     }
 
@@ -69,7 +76,10 @@ impl HidppDevice {
     pub fn call(&mut self, feat_idx: u8, function: u8, params: &[u8]) -> Result<Vec<u8>, DeviceError> {
         let r = self.call_once(feat_idx, function, params);
         if r == Err(DeviceError::Disconnected) {
-            self.sw = if self.sw >= 0x0F { 0x01 } else { self.sw + 1 };
+            self.sw = match self.sw + 1 {
+                VERSIONS_SW_ID.. => 0x01,
+                n => n,
+            };
         }
         r
     }

@@ -1,4 +1,5 @@
 //! Ratón y cascos Logitech.
+pub mod firmware;
 pub mod headset;
 pub mod hidpp;
 pub mod mouse;

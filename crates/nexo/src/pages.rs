@@ -14,7 +14,7 @@ use hub_core::config::{self, OPT_IN};
 use hub_core::{DeviceId, DeviceStatus, Effect, Lighting, Rgb, SensorKind, SettingOptions, SettingValue};
 use hub_system::startup;
 use hub_system::system::{self, Target};
-use hub_system::updates::{Age, Component};
+use hub_system::updates::{Check, Component};
 
 #[path = "device.rs"]
 mod device;
@@ -546,17 +546,18 @@ impl Nexo {
         }
         let row_y = |i: usize| ur.top() + pad + 44.0 + 24.0 * i as f32;
         for (i, comp) in list.iter().take(shown).enumerate() {
-            let state = match comp.age {
-                Age::Old(n) if comp.latest.as_deref().is_none_or(|l| !hub_system::updates::is_newer(&comp.version, l)) => format!("+{n} años"),
-                _ => "Nueva".into(),
-            };
+            let state = "Nueva";
             w::text(&p, Pos2::new(ur.left() + pad + 8.0, row_y(i)), Align2::CENTER_CENTER, comp.icon, 13.0, W::Icon, t.t2);
             let sw = w::text(&p, Pos2::new(ur.right() - pad, row_y(i)), Align2::RIGHT_CENTER, state, 12.0, W::Regular, t.warn).width();
             w::text_fit(&p, Pos2::new(ur.left() + pad + 26.0, row_y(i)), Align2::LEFT_CENTER, comp.name, ur.width() - 2.0 * pad - 34.0 - sw, 13.0, W::Regular, t.t1);
         }
         let last = match (&pending, more) {
             (None, _) => "Leyendo versiones…".to_string(),
-            (Some(l), _) if l.is_empty() => "Todo está al día".to_string(),
+            (Some(l), _) if l.is_empty() => {
+                let s = self.shared.lock().unwrap();
+                let any = |f: fn(&Check) -> bool| s.updates.iter().flatten().any(|c| f(&c.check));
+                if any(|c| *c == Check::Asking) { "Preguntando a las marcas…" } else if any(|c| matches!(c, Check::Unknown(_))) { "Nada nuevo que se sepa" } else { "Todo está al día" }.to_string()
+            }
             (_, 0) => String::new(),
             (_, n) => format!("y {n} más"),
         };
@@ -1238,7 +1239,7 @@ impl Nexo {
     /// Versión instalada (con la nueva si la hay), si hay una nueva y su fila de «Actualizaciones».
     fn version_of(&self, part: Part) -> (String, bool, Option<Component>) {
         let upd = self.shared.lock().unwrap().updates.as_deref().and_then(|u| update_for(part, u).cloned());
-        let newer = upd.as_ref().and_then(|c| c.latest.clone().filter(|l| hub_system::updates::is_newer(&c.version, l)));
+        let newer = upd.as_ref().and_then(|c| if let Check::New(l) = &c.check { Some(l.clone()) } else { None });
         let ver = upd.as_ref().map(|c| c.version.clone());
         let ver = match (part, ver) {
             (Part::Ds4 | Part::Ram, _) => "Sin actualizaciones".to_string(),
@@ -1340,7 +1341,7 @@ impl Nexo {
         y += 32.0;
         let Some(comps) = comps else {
             w::text(&p, Pos2::new(x0, y + 30.0), Align2::LEFT_CENTER, "Leyendo versiones…", 13.0, W::Regular, t.t2);
-            self.update_note(&p, &t, c, note_h);
+            self.update_note(ui, &t, c, note_h);
             return;
         };
         let row_h = ((card.bottom() - pad - y) / comps.len().max(1) as f32).min(60.0);
@@ -1356,12 +1357,11 @@ impl Nexo {
             w::text_fit(&p, Pos2::new(cols[1], cy), Align2::LEFT_CENTER, &comp.version, cols[2] - cols[1] - 12.0, 13.0, W::Regular, t.t1);
             let date = comp.date.map_or("—".to_string(), hub_system::updates::date_text);
             w::text_fit(&p, Pos2::new(cols[2], cy), Align2::LEFT_CENTER, &date, cols[3] - cols[2] - 12.0, 13.0, W::Regular, t.t2);
-            let fresh = comp.latest.clone().filter(|l| hub_system::updates::is_newer(&comp.version, l));
-            let (st, tone) = match comp.age {
-                _ if fresh.is_some() => (format!("Nueva: {}", fresh.unwrap()), Tone::Warn),
-                Age::Old(n) => (format!("Más de {n} años"), Tone::Warn),
-                Age::Recent => ("Reciente".to_string(), Tone::Ok),
-                Age::Unknown => ("Sin fecha".to_string(), Tone::Plain),
+            let (st, tone) = match &comp.check {
+                Check::New(v) => (format!("Nueva: {v}"), Tone::Warn),
+                Check::Current => ("Al día".to_string(), Tone::Ok),
+                Check::Asking => ("Comprobando…".to_string(), Tone::Plain),
+                Check::Unknown(why) => (why.to_string(), Tone::Plain),
             };
             w::tag(&p, &t, Pos2::new(cols[3], cy), false, &st, None, tone);
             if w::button(ui, &t, Pos2::new(x1, cy), true, Some(w::I_OPEN), comp.button, Id::unique(("upd", i)), Btn::Plain, true) {
@@ -1369,23 +1369,38 @@ impl Nexo {
             }
             y += row_h;
         }
-        self.update_note(&p, &t, c, note_h);
+        self.update_note(ui, &t, c, note_h);
     }
 
-    fn update_note(&self, p: &egui::Painter, t: &Theme, c: Rect, h: f32) {
+    fn update_note(&self, ui: &egui::Ui, t: &Theme, c: Rect, h: f32) {
+        let p = ui.painter();
         let r = Rect::from_min_max(Pos2::new(c.left(), c.bottom() - h), c.max);
         crate::glass::glass(p, t, r, t.r2, 0.0, 1.0);
         w::text(p, Pos2::new(r.left() + 24.0, r.center().y), Align2::CENTER_CENTER, w::I_LOCK, 15.0, W::Icon, t.t1);
+        let (asked, busy) = {
+            let s = self.shared.lock().unwrap();
+            (s.asked, s.updates.iter().flatten().any(|c| c.check == Check::Asking))
+        };
+        let when = match asked.map(|a| a.elapsed().as_secs() / 60) {
+            _ if busy => "Preguntando a cada marca…".to_string(),
+            None | Some(0) => "Comprobado ahora mismo.".into(),
+            Some(m @ 1..60) => format!("Comprobado hace {m} min."),
+            Some(m) => format!("Comprobado hace {} h.", m / 60),
+        };
+        let bw = w::button_width(p, None, "Buscar") + 24.0;
         w::text_fit(
             p,
             Pos2::new(r.left() + 44.0, r.center().y),
             Align2::LEFT_CENTER,
-            "Nexo no instala firmware ni BIOS: te dice qué versión tienes y abre la herramienta oficial de cada marca para actualizar con seguridad.",
-            r.width() - 60.0,
+            &format!("{when} Nexo no instala nada: abre la herramienta oficial de cada marca."),
+            r.width() - 56.0 - bw,
             12.0,
             W::Regular,
             t.t2,
         );
+        if w::button(ui, t, Pos2::new(r.right() - 6.0, r.center().y), true, None, "Buscar", Id::unique("upd-buscar"), Btn::Plain, !busy) {
+            self.check_updates(ui.ctx());
+        }
     }
 
     // ------------------------------------------------------------------ Perfiles
@@ -1746,7 +1761,7 @@ mod tests {
     use super::*;
 
     fn comp(name: &'static str, target: Target) -> Component {
-        Component { icon: "", name, detail: String::new(), version: "1".into(), date: None, age: Age::Unknown, button: "", target, latest: None }
+        Component { icon: "", name, detail: String::new(), version: "1".into(), date: None, check: Check::Asking, button: "", target }
     }
 
     #[test]

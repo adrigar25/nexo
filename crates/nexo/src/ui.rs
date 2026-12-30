@@ -9,7 +9,7 @@ use eframe::egui::{self, Align2, Color32, CursorIcon, Id, Pos2, Rect, ResizeDire
 use hub_core::config::{self, AppConfig};
 use hub_core::{DeviceId, Effect, Lighting, ProfileStore, SettingValue};
 use hub_system::startup::{self, State};
-use hub_system::updates::{Age, Component};
+use hub_system::updates::{self, Check, Component};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -65,6 +65,9 @@ impl Page {
 #[derive(Default)]
 pub struct Shared {
     pub updates: Option<Vec<Component>>,
+    /// Cuándo se preguntó a las marcas por última vez, y cuántas veces van.
+    pub asked: Option<Instant>,
+    pub round: u32,
     pub startup: Option<Vec<State>>,
     /// Cambiando el arranque (esperando el permiso de administrador).
     pub busy: bool,
@@ -295,25 +298,86 @@ impl Nexo {
 
     /// Versiones y estado del arranque, en un hilo (leen el registro y `schtasks`).
     pub fn load_system(&self, ctx: &egui::Context) {
+        self.check_updates(ctx);
         let (shared, ctx) = (self.shared.clone(), ctx.clone());
         std::thread::spawn(move || {
-            let u = hub_system::updates::components();
-            shared.lock().unwrap().updates = Some(u);
-            ctx.request_repaint();
             let s = startup::states();
             shared.lock().unwrap().startup = Some(s);
             ctx.request_repaint();
             let m = hub_system::memory::modules();
             shared.lock().unwrap().ram = Some(m);
             ctx.request_repaint();
-            // Lo último: preguntar a NVIDIA si hay controlador nuevo (puede tardar o no haber internet).
-            if let Some(v) = hub_system::updates::nvidia_latest() {
-                if let Some(u) = shared.lock().unwrap().updates.as_mut() {
-                    if let Some(g) = u.iter_mut().find(|c| c.name == "Gráfica") {
-                        g.latest = Some(v);
+        });
+    }
+
+    /// Pregunta a cada marca si hay algo más nuevo. Cada respuesta se enseña en cuanto llega.
+    pub fn check_updates(&self, ctx: &egui::Context) {
+        let round = {
+            let mut s = self.shared.lock().unwrap();
+            (s.asked, s.round) = (Some(Instant::now()), s.round + 1);
+            s.round
+        };
+        let (shared, ctx, dry_run) = (self.shared.clone(), ctx.clone(), self.dry_run);
+        std::thread::spawn(move || {
+            let list = updates::components();
+            shared.lock().unwrap().updates = Some(list.clone());
+            ctx.request_repaint();
+            if cfg!(test) {
+                return;
+            }
+            // Si mientras tanto se ha vuelto a preguntar, esta respuesta ya no vale.
+            let tell = move |name: &str, version: Option<String>, check: Check| {
+                let mut s = shared.lock().unwrap();
+                if s.round != round {
+                    return false;
+                }
+                if let Some(c) = s.updates.iter_mut().flatten().find(|c| c.name == name) {
+                    c.check = check;
+                    if let Some(v) = version {
+                        c.version = v;
                     }
                 }
                 ctx.request_repaint();
+                true
+            };
+            let logitech = [updates::MOUSE, updates::RECEIVER, updates::HEADSET];
+            for c in list.iter().filter(|c| c.check == Check::Asking && !logitech.contains(&c.name)).cloned() {
+                let tell = tell.clone();
+                std::thread::spawn(move || loop {
+                    let check = updates::ask(c.name, &c.version);
+                    let known = !matches!(check, Check::Unknown(_));
+                    if !tell(c.name, None, check) || known {
+                        return;
+                    }
+                    // Sin internet al arrancar, por ejemplo: se vuelve a intentar.
+                    std::thread::sleep(Duration::from_secs(300));
+                });
+            }
+            if !list.iter().any(|c| logitech.contains(&c.name)) {
+                return;
+            }
+            // Los inalámbricos dormidos no contestan: se insiste hasta que se usen.
+            let mut missing = logitech.to_vec();
+            while !missing.is_empty() {
+                let v = firmware(dry_run);
+                for (name, found) in logitech.into_iter().zip([v.mouse, v.receiver, v.headset]) {
+                    if !missing.contains(&name) {
+                        continue;
+                    }
+                    let check = match &found {
+                        Some(v) => updates::ask(name, v),
+                        None => Check::Unknown(if name == updates::MOUSE { "Mueve el ratón" } else { "No está encendido" }),
+                    };
+                    if found.is_some() {
+                        missing.retain(|m| *m != name);
+                    }
+                    if !tell(name, found, check) {
+                        return;
+                    }
+                }
+                if !missing.is_empty() {
+                    std::thread::sleep(Duration::from_secs(20));
+                }
             }
         });
     }
@@ -835,13 +899,13 @@ impl Nexo {
         }
     }
 
-    /// Componentes con una versión nueva o con más de dos años; `None` mientras se leen.
+    /// Componentes de los que la marca ha publicado algo más nuevo; `None` mientras se leen.
     pub fn pending_updates(&self) -> Option<Vec<hub_system::updates::Component>> {
         let s = self.shared.lock().unwrap();
-        s.updates.as_ref().map(|u| u.iter().filter(|c| matches!(c.age, Age::Old(_)) || c.latest.as_deref().is_some_and(|l| hub_system::updates::is_newer(&c.version, l))).cloned().collect())
+        s.updates.as_ref().map(|u| u.iter().filter(|c| matches!(c.check, Check::New(_))).cloned().collect())
     }
 
-    pub fn old_updates(&self) -> usize {
+    pub fn new_updates(&self) -> usize {
         self.pending_updates().map_or(0, |u| u.len())
     }
 
@@ -947,7 +1011,7 @@ impl Nexo {
         p.circle_stroke(mark + Vec2::new(3.0, 0.0), 6.5, Stroke::new(2.0, white(0.55)));
         w::text(&p, Pos2::new(x0 + 12.0 + 32.0, cy), Align2::LEFT_CENTER, TITLE, 16.0, W::Semi, t.t1);
 
-        let badge = self.old_updates();
+        let badge = self.new_updates();
         let items = [
             (Page::Home, w::I_HOME, "Inicio", 0),
             (Page::Lights, w::I_BULB, "Iluminación", 0),
@@ -1233,6 +1297,17 @@ pub fn part_name(p: Part) -> &'static str {
     }
 }
 
+/// En la vista previa, sin tocar nada, valen los de `NEXO_FIRMWARE=ratón,receptor,cascos`.
+fn firmware(dry_run: bool) -> hub_devices::logitech::firmware::Versions {
+    if !dry_run {
+        return hub_devices::logitech::firmware::versions(false);
+    }
+    let v = std::env::var("NEXO_FIRMWARE").unwrap_or_default();
+    let mut it = v.split(',').map(|x| (!x.is_empty()).then(|| x.to_string()));
+    let mut next = || it.next().flatten();
+    hub_devices::logitech::firmware::Versions { mouse: next(), receiver: next(), headset: next() }
+}
+
 /// `nexo-agent.exe` junto a `nexo.exe`, si existe.
 pub fn agent_path() -> Option<PathBuf> {
     let p = std::env::current_exe().ok()?.with_file_name("nexo-agent.exe");
@@ -1298,7 +1373,7 @@ impl eframe::App for Nexo {
             crate::backdrop::cloak(self.hwnd, false);
         }
         if !self.dry_run {
-            self.update_tick(crate::backdrop::is_visible(self.hwnd));
+            self.update_tick(crate::backdrop::is_visible(self.hwnd), ctx);
         }
         self.close_or_hide(ctx);
     }

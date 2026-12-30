@@ -4,7 +4,7 @@ use crate::ui::Nexo;
 use crate::theme::W;
 use crate::widgets::{self as w, Btn};
 use eframe::egui::{self, Align2, Id, Pos2, Rect, Vec2};
-use hub_system::selfupdate::{self, Manifest, Window};
+use hub_system::selfupdate::{self, Manifest, Trouble, Window};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -25,7 +25,7 @@ pub enum State {
     Downloading(String),
     /// Descargada y comprobada.
     Ready(Manifest),
-    Error(String),
+    Error(Trouble),
 }
 
 pub enum Ask {
@@ -80,6 +80,7 @@ impl Updater {
                         continue;
                     }
                     Err(e) => {
+                        wait = e.wait();
                         set(State::Error(e));
                         continue;
                     }
@@ -92,6 +93,7 @@ impl Updater {
                     }
                     set(State::Downloading(m.version.clone()));
                     if let Err(e) = selfupdate::download(&dir, &m) {
+                        wait = e.wait();
                         set(State::Error(e));
                         continue;
                     }
@@ -114,28 +116,35 @@ impl Updater {
     }
 }
 
+/// Cada cuánto se pregunta a las marcas de los componentes.
+const RECHECK: std::time::Duration = std::time::Duration::from_secs(12 * 3600);
+
 /// ¿Toca poner ya la versión lista? `pressed`: lo ha pedido el usuario.
 fn due(state: &State, pressed: bool, auto: bool, visible: bool, idle: u32) -> bool {
     matches!(state, State::Ready(_)) && (pressed || (auto && !visible && idle >= QUIET_SECS))
 }
 
 /// Lo que se lee en Ajustes y el botón: (estado, botón, si se puede pulsar).
-fn words(s: &State, auto: bool) -> (String, &'static str, bool) {
+fn words(s: &State) -> (String, &'static str, bool) {
     match s {
         State::Unknown => ("Todavía no se ha buscado".into(), "Buscar", true),
         State::Checking => ("Buscando una versión nueva…".into(), "Buscar", false),
         State::Latest => ("Es la última".into(), "Buscar", true),
         State::Available(m) => (format!("Hay una nueva: {}", m.version), "Actualizar", true),
         State::Downloading(v) => (format!("Descargando la {v}…"), "Actualizar", false),
-        State::Ready(m) if auto => (format!("La {} se pondrá sola al cerrar la ventana", m.version), "Poner ahora", true),
-        State::Ready(m) => (format!("La {} está descargada", m.version), "Poner ahora", true),
-        State::Error(e) => (format!("No se ha podido: {e}"), "Buscar", true),
+        // Se dice qué se reinicia: el PC no.
+        State::Ready(m) => (format!("La {} está lista: reinicia Nexo para ponerla", m.version), "Reiniciar", true),
+        State::Error(e) => (e.to_string(), "Buscar", true),
     }
 }
 
 impl Nexo {
     /// En cada vuelta, también con la ventana escondida.
-    pub fn update_tick(&mut self, visible: bool) {
+    pub fn update_tick(&mut self, visible: bool, ctx: &egui::Context) {
+        // Nexo pasa días abierto: lo de las marcas también se vuelve a mirar.
+        if !self.dry_run && self.shared.lock().unwrap().asked.is_some_and(|t| t.elapsed() >= RECHECK) {
+            self.check_updates(ctx);
+        }
         let state = self.updater.state.lock().unwrap().clone();
         let u = &mut self.updater;
         if u.launched || !due(&state, u.now.load(Ordering::SeqCst), u.auto.load(Ordering::SeqCst), visible, hub_system::system::idle_secs()) {
@@ -160,7 +169,7 @@ impl Nexo {
         };
         let auto = self.cfg.auto_update;
         let state = self.updater.state.lock().unwrap().clone();
-        let (sub, label, can) = words(&state, auto);
+        let (sub, label, can) = words(&state);
         let a = row(0);
         line(a, &format!("Nexo {}", selfupdate::VERSION), &sub, w::button_width(&p, None, label) + 16.0);
         let kind = if matches!(state, State::Available(_) | State::Ready(_)) { Btn::Strong } else { Btn::Plain };
@@ -198,5 +207,6 @@ mod tests {
         assert!(due(&ready, false, true, false, 61));
         assert!(!due(&ready, false, false, false, 9999), "desactivado");
         assert!(!due(&State::Latest, true, true, false, 9999));
+        assert_eq!(words(&ready), ("La 9.0.0 está lista: reinicia Nexo para ponerla".into(), "Reiniciar", true));
     }
 }

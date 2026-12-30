@@ -30,6 +30,7 @@ pub const OZONE: Target = Target::App(r"C:\Program Files\Ozone\BattleRoyale\Ozon
 pub const NVIDIA: Target = Target::App(r"C:\Program Files\NVIDIA Corporation\NVIDIA app\CEF\NVIDIA app.exe");
 pub const MSI: Target = Target::App(r"shell:AppsFolder\9426MICRO-STARINTERNATION.MSICenter_kzh8wxbdkxb8p!App");
 pub const WEB_MSI: Target = Target::Web("https://www.msi.com/Motherboard/MPG-B550-GAMING-PLUS/support");
+pub const WINDOWS_UPDATE: Target = Target::Web("ms-settings:windowsupdate-optionalupdates");
 pub const WEB_AMD: Target = Target::Web("https://www.amd.com/en/support/download/drivers.html");
 
 pub fn open(t: Target) -> io::Result<()> {
@@ -134,6 +135,11 @@ pub fn programs() -> Vec<Program> {
 pub fn bios() -> Option<(String, String)> {
     const P: &str = r"HARDWARE\DESCRIPTION\System\BIOS";
     Some((reg_string(HKEY_LOCAL_MACHINE, P, "BIOSVersion")?, reg_string(HKEY_LOCAL_MACHINE, P, "BIOSReleaseDate").unwrap_or_default()))
+}
+
+/// `MPG B550 GAMING PLUS (MS-7C56)`.
+pub fn board() -> Option<String> {
+    reg_string(HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\BIOS", "BaseBoardProduct")
 }
 
 /// `HKCU\...\Run`: programas que arrancan con la sesión de este usuario.

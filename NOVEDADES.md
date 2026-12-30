@@ -1,5 +1,11 @@
 # Novedades
 
+## 0.2.4
+- «Actualizaciones» pregunta a cada marca y dice de verdad si hay algo nuevo
+- También mira el firmware del ratón, de su receptor y de los cascos
+- Al tener lista una versión de Nexo, el botón dice «Reiniciar»
+- Si GitHub no contesta, Nexo lo vuelve a intentar a los 15 minutos
+
 ## 0.2.3
 - Las luces del escritorio se apagan al apagar el PC y al salir de Nexo
 - La barra de la gráfica está siempre llena: cambia de color entera, sin apagarse

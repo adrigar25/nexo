@@ -5,6 +5,9 @@
 //! si las huellas coinciden y el programa nuevo arranca. El cambio lo hace el `nexo-agent` nuevo:
 //! cierra el viejo, guarda sus archivos como `.anterior`, pone los nuevos y vuelve a abrir.
 //! Si algo falla, deja los de antes.
+//!
+//! Se usan los enlaces públicos de descarga y nunca `api.github.com`, que solo admite 60 consultas por
+//! hora para todo lo que haya en la misma conexión.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -19,6 +22,33 @@ const MANIFEST: &str = "version.toml";
 const MAX_BYTES: u64 = 80 * 1024 * 1024;
 /// Cada cuánto se mira si hay versión nueva.
 pub const EVERY: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
+
+/// Si GitHub no contesta, se vuelve a mirar antes.
+const RETRY: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Trouble {
+    /// Sin internet, GitHub saturado o descarga cortada: se arregla esperando.
+    NoAnswer,
+    /// Repetirlo enseguida daría lo mismo.
+    Wrong(&'static str),
+}
+
+impl Trouble {
+    /// Cuánto se espera para volver a intentarlo.
+    pub fn wait(&self) -> std::time::Duration {
+        if *self == Trouble::NoAnswer { RETRY } else { EVERY }
+    }
+}
+
+impl std::fmt::Display for Trouble {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(match self {
+            Trouble::NoAnswer => "GitHub no contesta ahora. Se volverá a mirar en un rato",
+            Trouble::Wrong(why) => why,
+        })
+    }
+}
 
 /// Lo que se publica con cada versión.
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
@@ -62,22 +92,27 @@ fn quiet(exe: impl AsRef<std::ffi::OsStr>) -> Command {
 }
 
 /// `curl` de Windows, siempre por https.
-fn curl() -> Command {
+pub(crate) fn curl() -> Command {
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
     let mut c = quiet(Path::new(&root).join(r"System32\curl.exe"));
     c.args(["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "15"]);
     c
 }
 
-/// La última versión publicada. Error si no hay internet o no hay ninguna.
-pub fn latest() -> Result<Manifest, String> {
-    let o = curl().args(["--max-time", "30", "--max-filesize", "65536", &format!("https://github.com/{REPO}/releases/latest/download/{MANIFEST}")]).output();
-    let o = o.map_err(|e| e.to_string())?;
-    match o.status.code() {
-        Some(0) => parse(&String::from_utf8_lossy(&o.stdout)).ok_or_else(|| "la versión publicada está incompleta".into()),
-        Some(22) => Err("todavía no hay ninguna versión publicada".into()),
-        _ => Err("no se ha podido conectar con GitHub".into()),
+/// `code` y `err` son los de `curl`: solo un 404 quiere decir que no hay nada publicado.
+fn answer(code: Option<i32>, out: &str, err: &str) -> Result<Manifest, Trouble> {
+    match code {
+        Some(0) => parse(out).ok_or(Trouble::Wrong("La versión publicada está incompleta")),
+        Some(22) if err.contains("404") => Err(Trouble::Wrong("Todavía no hay ninguna versión publicada")),
+        _ => Err(Trouble::NoAnswer),
     }
+}
+
+/// La última versión publicada.
+pub fn latest() -> Result<Manifest, Trouble> {
+    let o = curl().args(["--max-time", "30", "--max-filesize", "65536", &format!("https://github.com/{REPO}/releases/latest/download/{MANIFEST}")]).output();
+    let o = o.map_err(|_| Trouble::Wrong("Windows no ha podido abrir la conexión"))?;
+    answer(o.status.code(), &String::from_utf8_lossy(&o.stdout), &String::from_utf8_lossy(&o.stderr))
 }
 
 /// Carpeta del programa en marcha.
@@ -109,24 +144,25 @@ fn intact(folder: &Path, m: &Manifest) -> bool {
 }
 
 /// Descarga `m` y la deja lista. No cambia nada del programa en marcha.
-pub fn download(dir: &Path, m: &Manifest) -> Result<(), String> {
+pub fn download(dir: &Path, m: &Manifest) -> Result<(), Trouble> {
+    let disk = |_| Trouble::Wrong("No se ha podido guardar la descarga");
     let part = dir.join("nueva.parcial");
     let _ = std::fs::remove_dir_all(&part);
-    std::fs::create_dir_all(&part).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&part).map_err(disk)?;
     let got = FILES.iter().try_for_each(|f| {
         let url = format!("https://github.com/{REPO}/releases/download/v{}/{f}", m.version);
         let o = curl().args(["--max-time", "600", "--max-filesize", &MAX_BYTES.to_string(), "-o"]).arg(part.join(f)).arg(url).output();
-        o.is_ok_and(|o| o.status.success()).then_some(()).ok_or("la descarga se ha cortado")
+        o.is_ok_and(|o| o.status.success()).then_some(()).ok_or(Trouble::NoAnswer)
     });
-    let done = got.map_err(String::from).and_then(|_| if intact(&part, m) { Ok(()) } else { Err("la descarga no coincide con lo publicado".into()) }).and_then(|_| {
+    let done = got.and_then(|_| if intact(&part, m) { Ok(()) } else { Err(Trouble::Wrong("La descarga no coincide con lo publicado")) }).and_then(|_| {
         // Última comprobación: el programa nuevo arranca en este PC y dice ser esa versión.
         let ok = quiet(part.join(FILES[1])).args(["--version", &m.version]).status().is_ok_and(|s| s.success());
-        if ok { Ok(()) } else { Err("la versión nueva no arranca".to_string()) }
+        if ok { Ok(()) } else { Err(Trouble::Wrong("La versión nueva no arranca")) }
     });
     let done = done.and_then(|_| {
-        std::fs::write(part.join(MANIFEST), text(m)).map_err(|e| e.to_string())?;
+        std::fs::write(part.join(MANIFEST), text(m)).map_err(disk)?;
         let _ = std::fs::remove_dir_all(new_dir(dir));
-        std::fs::rename(&part, new_dir(dir)).map_err(|e| e.to_string())
+        std::fs::rename(&part, new_dir(dir)).map_err(disk)
     });
     if done.is_err() {
         let _ = std::fs::remove_dir_all(&part);
@@ -263,6 +299,17 @@ mod tests {
         assert!(is_newer("0.9.9", "0.10.0") && is_newer("1.2.3", "v1.2.4"));
         assert!(!is_newer("1.2.3", "1.2.3") && !is_newer("1.2.3", "1.2.2"));
         assert!(!is_newer("1.2.3", "2.0") && !is_newer("1.2.3", "2.0.0-beta") && !is_newer("1.2.3", ""));
+    }
+
+    #[test]
+    fn a_busy_github_is_not_an_empty_one_and_is_asked_again_soon() {
+        let busy = |e| answer(Some(22), "", e).unwrap_err();
+        for e in ["curl: (22) The requested URL returned error: 429", "curl: (22) The requested URL returned error: 503"] {
+            assert_eq!(busy(e), Trouble::NoAnswer);
+        }
+        assert_eq!(answer(Some(6), "", "").unwrap_err().wait(), RETRY, "sin internet");
+        assert_eq!(busy("curl: (22) The requested URL returned error: 404").wait(), EVERY);
+        assert!(answer(Some(0), &text(&manifest("9.0.0", b"1", b"2")), "").is_ok());
     }
 
     #[test]

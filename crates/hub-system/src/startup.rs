@@ -481,7 +481,7 @@ mod tests {
             println!("{}: {s:?}", a.name);
         }
         for c in crate::updates::components() {
-            println!("{} | {} | {} | {:?} | {:?}", c.name, c.detail, c.version, c.date, c.age);
+            println!("{} | {} | {} | {:?} | {:?}", c.name, c.detail, c.version, c.date, c.check);
         }
     }
 }
