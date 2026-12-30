@@ -4,7 +4,7 @@
 use hub_core::config::RunKey;
 use std::io;
 use windows::core::{HSTRING, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND};
+use windows::Win32::Foundation::{HWND, GetLastError, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND};
 use windows::Win32::System::Registry::*;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL};
@@ -174,10 +174,14 @@ pub fn claim_single_window(title: &str) -> bool {
 
 /// ¿Está abierta (o escondida junto al reloj) la ventana de Nexo?
 pub fn window_running() -> bool {
+    mutex_exists(WINDOW_MUTEX)
+}
+
+fn mutex_exists(name: &str) -> bool {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
     unsafe {
-        match OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &HSTRING::from(WINDOW_MUTEX)) {
+        match OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &HSTRING::from(name)) {
             Ok(h) => {
                 let _ = CloseHandle(h);
                 true
@@ -269,6 +273,57 @@ pub fn close_processes(names: &[&str]) -> usize {
     std::thread::sleep(std::time::Duration::from_millis(800));
     s.refresh_processes(ProcessesToUpdate::All, true);
     matches(&s).len()
+}
+
+/// Llama a `then` cuando Windows se apaga, se reinicia o cierra la sesión. Windows espera unos segundos a que acabe.
+pub fn on_session_end(then: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(move || session_window(Box::new(then), |_| {}));
+}
+
+type Once = Box<dyn FnOnce()>;
+thread_local! {
+    static SESSION_END: std::cell::RefCell<Option<Once>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Solo avisa a las ventanas: hace falta una, aunque no se vea nunca.
+fn session_window(then: Once, ready: impl FnOnce(HWND)) {
+    use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    extern "system" fn proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        // Con cero, el apagado se ha cancelado.
+        if msg == WM_ENDSESSION && wp.0 != 0 {
+            if let Some(f) = SESSION_END.with(|s| s.borrow_mut().take()) {
+                f();
+            }
+            return LRESULT(0);
+        }
+        unsafe { DefWindowProcW(w, msg, wp, lp) }
+    }
+    SESSION_END.with(|s| *s.borrow_mut() = Some(then));
+    unsafe {
+        let inst = GetModuleHandleW(None).unwrap_or_default();
+        let class = windows::core::w!("NexoApagado");
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst.into(), lpszClassName: class, ..Default::default() });
+        let Ok(w) = CreateWindowExW(WS_EX_TOOLWINDOW, class, PCWSTR::null(), WINDOW_STYLE(0), 0, 0, 0, 0, None, None, Some(inst.into()), None) else { return };
+        ready(w);
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            DispatchMessageW(&msg);
+        }
+    }
+}
+
+const UPDATE_MUTEX: &str = "Local\\NexoActualizando";
+
+/// Lo dice quien cambia los archivos: dura lo que dure su proceso.
+pub fn claim_update() {
+    let _ = unsafe { windows::Win32::System::Threading::CreateMutexW(None, false, &HSTRING::from(UPDATE_MUTEX)) };
+}
+
+/// ¿Se está cerrando Nexo solo para poner la versión nueva?
+pub fn updating() -> bool {
+    mutex_exists(UPDATE_MUTEX)
 }
 
 const QUIT_EVENT: &str = "Local\\NexoSalir";
@@ -394,5 +449,35 @@ mod tray_tests {
             }
         }
         panic!("no ha llegado el aviso");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_end_of_the_session_is_heard_once_and_only_if_it_is_real() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_ENDSESSION, WM_QUERYENDSESSION};
+        static HEARD: AtomicU32 = AtomicU32::new(0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            session_window(
+                Box::new(|| {
+                    HEARD.fetch_add(1, Ordering::SeqCst);
+                }),
+                |w| tx.send(w.0 as usize).unwrap(),
+            )
+        });
+        let w = HWND(rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap() as *mut _);
+        let send = |m, wp| unsafe { SendMessageW(w, m, Some(WPARAM(wp)), Some(LPARAM(0))) }.0;
+        assert_eq!(send(WM_QUERYENDSESSION, 0), 1, "no impide apagar el PC");
+        send(WM_ENDSESSION, 0);
+        assert_eq!(HEARD.load(Ordering::SeqCst), 0, "apagado cancelado");
+        send(WM_ENDSESSION, 1);
+        send(WM_ENDSESSION, 1);
+        assert_eq!(HEARD.load(Ordering::SeqCst), 1);
     }
 }

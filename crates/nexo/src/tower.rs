@@ -204,7 +204,7 @@ pub fn slots(cfg: &AppConfig) -> Vec<Slot> {
 const SWEEP: f32 = 0.95;
 
 /// Puesto en el paseo de delante atrás. Va siempre a la pieza de al lado: los delanteros, el techo,
-/// la memoria, la bomba y baja por la gráfica. Por el fondo a secas se mezclarían las de una misma columna.
+/// la memoria, la bomba y la gráfica a la vez, y el soporte al final. Por el fondo a secas se mezclarían las de una misma columna.
 fn step(p: Piece) -> f32 {
     match p {
         Piece::FrontBottom => 0.0,
@@ -217,10 +217,10 @@ fn step(p: Piece) -> f32 {
 /// Turno (0–1) de cada aparato o salida en los efectos que viajan: 0 es la primera pieza.
 pub fn places(cfg: &AppConfig) -> BTreeMap<String, f32> {
     // Clave, puesto de delante atrás y sitio en la torre.
-    let mut spots: Vec<(&str, f32, (f32, f32))> = vec![("ram", 3.0, (217.0, 325.0)), ("lianli-galahad2/pump", 4.0, (141.0, 324.0)), ("gpu-gigabyte-rgb", 5.0, (158.0, 210.0))];
+    let mut spots: Vec<(&str, f32, (f32, f32))> = vec![("ram", 3.0, (217.0, 325.0)), ("lianli-galahad2/pump", 4.0, (141.0, 324.0)), ("gpu-gigabyte-rgb", 4.0, (158.0, 210.0))];
     let known = !cfg.tower.is_empty();
     // Lo que no alimenta ninguna pieza de la torre va en el sitio de la propia placa.
-    spots.push(if known { (BOARD, 7.0, (210.0, 190.0)) } else { (BOARD, 0.0, (486.0, 245.0)) });
+    spots.push(if known { (BOARD, 4.0, (210.0, 190.0)) } else { (BOARD, 0.0, (486.0, 245.0)) });
     for o in &OUTPUTS {
         let fed: Vec<Piece> = Piece::ALL
             .into_iter()
@@ -236,16 +236,25 @@ pub fn places(cfg: &AppConfig) -> BTreeMap<String, f32> {
     }
     let turn = |s: &(&str, f32, (f32, f32))| if cfg.tower_circle { -(s.2.1 - 280.0).atan2(s.2.0 - 250.0) } else { s.1 };
     spots.sort_by(|a, b| turn(a).total_cmp(&turn(b)));
-    let mut order: Vec<&str> = spots.into_iter().map(|s| s.0).collect();
+    // Lo que va a la par comparte turno; en círculo cada pieza tiene el suyo.
+    let mut order: Vec<Vec<&str>> = vec![];
+    let mut last = f32::NAN;
+    for s in &spots {
+        match order.last_mut() {
+            Some(o) if turn(s) == last => o.push(s.0),
+            _ => order.push(vec![s.0]),
+        }
+        last = turn(s);
+    }
     let desk = ["govee-strip", "ds4"];
     // Lo de la mesa se enciende a la vez, como última parada.
     if !cfg.tower_circle {
-        order.push(desk[0]);
+        order.push(vec![desk[0]]);
     }
     // En círculo la última enlaza con la primera; de delante atrás hay una pausa.
     let span = if cfg.tower_circle { 1.0 } else { SWEEP } / order.len() as f32;
     let desk_at = if cfg.tower_circle { 0.0 } else { span * (order.len() - 1) as f32 };
-    let mut out: BTreeMap<String, f32> = order.into_iter().enumerate().map(|(i, k)| (k.to_string(), i as f32 * span)).collect();
+    let mut out: BTreeMap<String, f32> = order.into_iter().enumerate().flat_map(|(i, o)| o.into_iter().map(move |k| (k.to_string(), i as f32 * span))).collect();
     for d in desk {
         out.insert(d.into(), desk_at);
     }
@@ -281,7 +290,7 @@ mod tests {
         let o = order(&wired());
         let at = |k: &str| o.iter().position(|x| x == k).unwrap();
         assert_eq!(o[0], "msi-mystic-7c56/jrainbow1");
-        assert!(at("lianli-galahad2/fans") < at("ram") && at("ram") < at("lianli-galahad2/pump") && at("lianli-galahad2/pump") < at("gpu-gigabyte-rgb"));
+        assert!(at("lianli-galahad2/fans") < at("ram") && at("ram") < at("lianli-galahad2/pump") && at("ram") < at("gpu-gigabyte-rgb"));
         assert!(at("gpu-gigabyte-rgb") < at("govee-strip"));
         // Tal como está cableado este PC.
         let w = Wiring { answers: [Some(2), Some(2), Some(4), Some(1)], focus: None };
@@ -290,7 +299,10 @@ mod tests {
         assert_eq!(bar_of([Some(2), Some(2), Some(4), Some(1)]), Some("msi-mystic-7c56/jrainbow1"));
         assert_eq!(bar_of([Some(1), Some(1), Some(4), Some(1)]), None, "compartida con los delanteros");
         assert_eq!(bar(&AppConfig::default()), None);
-        assert_eq!(o, ["msi-mystic-7c56/jrainbow2", FANS, "ram", PUMP, "gpu-gigabyte-rgb", "msi-mystic-7c56/jrainbow1", BOARD, "ds4", "govee-strip"]);
+        assert_eq!(o, ["msi-mystic-7c56/jrainbow2", FANS, "ram", "gpu-gigabyte-rgb", PUMP, BOARD, "msi-mystic-7c56/jrainbow1", "ds4", "govee-strip"]);
+        let p = places(&AppConfig { tower: w.map(), ..Default::default() });
+        assert!(p[PUMP] == p["gpu-gigabyte-rgb"] && p[PUMP] == p[BOARD], "la bomba, la gráfica y la placa, a la vez");
+        assert!(p[PUMP] < p["msi-mystic-7c56/jrainbow1"], "y después el soporte");
     }
 
     #[test]

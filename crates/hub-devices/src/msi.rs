@@ -98,6 +98,23 @@ pub fn corrected(c: Rgb, white: Rgb) -> Rgb {
     Rgb::new(s(c.r, white.r), s(c.g, white.g), s(c.b, white.b))
 }
 
+/// Como `corrected`, pero también en las mezclas de dos colores: si en el blanco hubo que bajar el rojo, en el
+/// rosa sobra igual. El blanco y los colores puros quedan como en `corrected`.
+pub fn balanced(c: Rgb, white: Rgb) -> Rgb {
+    let (v, w) = ([c.r, c.g, c.b].map(f32::from), [white.r, white.g, white.b].map(f32::from));
+    let mut by = [0, 1, 2];
+    by.sort_by(|a, b| v[*a].total_cmp(&v[*b]));
+    let [lo, mid, hi] = by;
+    // La parte blanca, la parte de dos colores (el más flojo de los dos, entero) y lo que queda, puro.
+    let pair = w[mid].max(w[hi]).max(1.0);
+    let mut out = [0.0; 3];
+    out[lo] = v[lo] * w[lo] / 255.0;
+    out[mid] = v[lo] * w[mid] / 255.0 + (v[mid] - v[lo]) * w[mid] / pair;
+    out[hi] = v[lo] * w[hi] / 255.0 + (v[mid] - v[lo]) * w[hi] / pair + v[hi] - v[mid];
+    let [r, g, b] = out.map(|x| x.round() as u8);
+    Rgb::new(r, g, b)
+}
+
 /// Cambia solo los bytes de las cuatro zonas del informe.
 fn apply_zones(report: &mut [u8], zones: &Zones, white: &[Rgb; 4]) {
     let mut rainbow_all = true;
@@ -111,7 +128,8 @@ fn apply_zones(report: &mut [u8], zones: &Zones, white: &[Rgb; 4]) {
         };
         rainbow_all &= mode > MODE_LIGHTNING;
         let level = ((l.brightness as u16 + 5) / 10).min(10) as u8;
-        let c = corrected(l.color, *w);
+        // Las luces de la propia placa dan un rojo tan fuerte que el rosa y el violeta se veían rojos.
+        let c = if o == ONBOARD { balanced(l.color, *w) } else { corrected(l.color, *w) };
         report[o] = mode;
         report[o + 1..o + 4].copy_from_slice(&[c.r, c.g, c.b]);
         report[o + 4] = ((level << 2) & 0x7C) | (SPEED_MEDIUM & 0x03);
@@ -296,6 +314,29 @@ mod tests {
     }
 
     #[test]
+    fn mixed_colours_on_the_board_lose_the_red_that_white_loses() {
+        let w = WHITE_DEFAULT[3];
+        for c in [Rgb::new(255, 0, 0), Rgb::new(0, 255, 0), Rgb::new(0, 0, 255), Rgb::new(255, 255, 255), Rgb::new(0, 0, 0), Rgb::new(80, 80, 80)] {
+            assert_eq!(balanced(c, w), corrected(c, w), "{c:?}");
+        }
+        let pink = balanced(Rgb::new(255, 0, 160), w);
+        assert!(pink.r < 170 && pink.g == 0 && pink.b == 160, "{pink:?}");
+        let violet = balanced(Rgb::new(128, 0, 255), w);
+        assert!(violet.r < 64 && violet.b == 255, "{violet:?}");
+        // Sin saltos: de un color al de al lado cambia poco.
+        for r in 0..255u8 {
+            let (a, b) = (balanced(Rgb::new(r, 60, 160), w), balanced(Rgb::new(r + 1, 60, 160), w));
+            assert!(a.r.abs_diff(b.r) <= 2 && a.g.abs_diff(b.g) <= 2 && a.b.abs_diff(b.b) <= 2, "{r}");
+        }
+        // Las demás salidas siguen como estaban.
+        let (mut d, fake) = device(Some(sample_report()), vec![]);
+        d.set_lighting(&Lighting { effect: Effect::Static, color: Rgb::new(255, 0, 160), brightness: 100 }).unwrap();
+        let sent = fake.handle().lock().unwrap().features_sent.last().unwrap().clone();
+        assert_eq!((&sent[32..35], &sent[43..46]), (&[255, 0, 160][..], &[255, 0, 160][..]));
+        assert_eq!(&sent[75..78], &[pink.r, 0, 160]);
+    }
+
+    #[test]
     fn each_output_can_have_its_own_colour_without_saving() {
         let orig = sample_report();
         let (mut d, fake) = device(Some(orig.clone()), vec![]);
@@ -303,7 +344,8 @@ mod tests {
         d.set_zones(&[of(255, 0, 0), of(0, 255, 0), of(0, 0, 255), of(255, 170, 0)]).unwrap();
         let sent = fake.handle().lock().unwrap().features_sent.clone();
         let new = sent.last().unwrap();
-        for (o, c) in [(1, [255, 0, 0]), (31, [0, 255, 0]), (42, [0, 0, 255]), (74, [255, 170, 0])] {
+        let y = balanced(Rgb::new(255, 170, 0), WHITE_DEFAULT[3]);
+        for (o, c) in [(1, [255, 0, 0]), (31, [0, 255, 0]), (42, [0, 0, 255]), (74, [y.r, y.g, y.b])] {
             assert_eq!((new[o], &new[o + 1..o + 4]), (1, &c[..]));
         }
         assert!((0..185).filter(|i| !in_zone(*i)).all(|i| new[i] == orig[i]), "nada fuera de las cuatro salidas");

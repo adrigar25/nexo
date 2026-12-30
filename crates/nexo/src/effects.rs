@@ -170,8 +170,7 @@ impl Nexo {
             return vec![Color32::from_rgb(0x32, 0x32, 0x39); n];
         }
         let l = Lighting { effect: e, ..l };
-        // Una pizca más allá, para no caer en el turno de la barra, que va a oscuras.
-        (0..n).map(|i| rgb32(self.player.frame(&l, i as f32 / n as f32 + 1e-4).unwrap_or(l).color)).collect()
+        (0..n).map(|i| rgb32(self.player.frame(&l, i as f32 / n as f32).unwrap_or(l).color)).collect()
     }
 
     /// Icono de un efecto sobre un cuadro teñido de su color.

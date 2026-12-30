@@ -6,7 +6,7 @@
 use crate::ram::{set_white, white_settings};
 use hub_core::{Device, DeviceError, DeviceId, DeviceStatus, Effect, Lighting, Rgb, Setting, SettingValue};
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -28,6 +28,40 @@ const ALIVE: Duration = Duration::from_secs(5);
 /// Al encender el PC la red puede tardar: se la espera este rato.
 const PATIENCE: Duration = Duration::from_secs(40);
 static NEWEST: AtomicU64 = AtomicU64::new(0);
+/// Nexo se está cerrando: ya no sale ningún color.
+static CLOSING: AtomicBool = AtomicBool::new(false);
+/// Dónde estaba la tira la última vez: al apagar el PC no hay tiempo de buscarla.
+const LAST_SEEN: &str = "luces-escritorio.txt";
+
+fn last_seen() -> std::path::PathBuf {
+    crate::transport::data_dir().join(LAST_SEEN)
+}
+
+/// Solo vale una dirección de casa.
+fn home_address(text: &str) -> Option<Ipv4Addr> {
+    text.trim().parse::<Ipv4Addr>().ok().filter(|a| a.is_private())
+}
+
+/// Apaga la tira al cerrar Nexo o apagar el PC. Desde aquí este programa no le manda nada más.
+/// `false` si nunca se la ha encontrado.
+pub fn switch_off() -> bool {
+    CLOSING.store(true, Ordering::SeqCst);
+    let Some(at) = std::fs::read_to_string(last_seen()).ok().and_then(|t| home_address(&t)) else { return false };
+    switch_off_at((at, COMMAND_PORT).into())
+}
+
+fn switch_off_at(at: std::net::SocketAddr) -> bool {
+    let Ok(s) = UdpSocket::bind("0.0.0.0:0") else { return false };
+    // Por Wi-Fi se pierden órdenes, y puede quedar algún color por el camino: se repite.
+    let mut sent = false;
+    for i in 0..5 {
+        if i > 0 {
+            std::thread::sleep(Duration::from_millis(120));
+        }
+        sent |= s.send_to(turn(false).as_bytes(), at).is_ok();
+    }
+    sent
+}
 
 /// Estado que cuenta la tira.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,12 +174,19 @@ impl Link for LanLink {
                 break;
             }
         }
-        if self.at.is_none() {
-            self.turn = self.turn.wrapping_add(1);
+        match self.at {
+            None => self.turn = self.turn.wrapping_add(1),
+            Some(at) if self.at != before => {
+                let _ = std::fs::write(last_seen(), at.to_string());
+            }
+            _ => {}
         }
         self.at.is_some()
     }
     fn send(&mut self, msg: &str) {
+        if CLOSING.load(Ordering::SeqCst) {
+            return;
+        }
         if let (Some(s), Some(at)) = (&self.socket, self.at) {
             let _ = s.send_to(msg.as_bytes(), (at, COMMAND_PORT));
         }
@@ -230,7 +271,7 @@ fn run(mut link: Box<dyn Link>, shared: &(Mutex<State>, Condvar), newest: &Atomi
         let (want, stop) = (g.want, g.stop);
         drop(g);
         // Hay otra más nueva: esta deja libre el puerto.
-        if newest.load(Ordering::SeqCst) != turn_no {
+        if newest.load(Ordering::SeqCst) != turn_no || CLOSING.load(Ordering::SeqCst) {
             return;
         }
         if stop {
@@ -423,6 +464,26 @@ mod tests {
     fn looks_for_the_strip_at_home_and_never_inside_the_pc() {
         let ips = ["127.0.0.1", "192.168.1.20", "::1", "169.254.3.4", "172.20.0.1", "192.168.1.20", "8.8.8.8"].map(|a| a.parse().unwrap());
         assert_eq!(at_home(ips.into_iter()), [Ipv4Addr::new(192, 168, 1, 20), Ipv4Addr::new(172, 20, 0, 1)]);
+    }
+
+    #[test]
+    fn switching_off_repeats_the_order_where_the_strip_was() {
+        let there = UdpSocket::bind("127.0.0.1:0").unwrap();
+        there.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
+        let start = Instant::now();
+        assert!(switch_off_at(there.local_addr().unwrap()));
+        assert!(start.elapsed() < Duration::from_secs(2), "Windows no espera mucho al apagarse");
+        let mut buf = [0u8; 256];
+        for _ in 0..5 {
+            let (n, _) = there.recv_from(&mut buf).unwrap();
+            assert_eq!(std::str::from_utf8(&buf[..n]).unwrap(), turn(false));
+        }
+    }
+
+    #[test]
+    fn only_a_home_address_is_remembered() {
+        assert_eq!(home_address("192.168.1.40\n"), Some(Ipv4Addr::new(192, 168, 1, 40)));
+        assert!(home_address("8.8.8.8").is_none() && home_address("basura").is_none() && home_address("").is_none());
     }
 
     #[test]

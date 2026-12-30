@@ -104,15 +104,14 @@ impl Layout {
     }
 }
 
-/// Efecto y turno de la barra si la luz la puede recorrer ahora: mientras cruza no se le puede mandar
-/// nada a la placa, así que lo demás que cuelga de ella tiene que estar quieto o ir en el mismo efecto.
-pub fn bar_turn(bar: Option<&str>, places: &BTreeMap<String, f32>, light: impl Fn(&str) -> Option<Lighting>) -> Option<(Effect, f32)> {
+/// Turno de la barra si la luz la puede recorrer ahora: mientras cruza no se le puede mandar nada a la
+/// placa, así que lo demás que cuelga de ella tiene que estar quieto o ir también en el recorrido.
+pub fn bar_turn(bar: Option<&str>, places: &BTreeMap<String, f32>, light: impl Fn(&str) -> Option<Lighting>) -> Option<f32> {
     let bar = bar?;
     let dev = bar.split('/').next()?;
-    let e = light(bar)?.effect;
-    let free = |k: &str| light(k).is_none_or(|l| l.effect == e || hub_core::anim::frame(&l, 0.0).is_none());
-    let mut others = places.keys().filter(|k| k.split('/').next() == Some(dev) && *k != dev);
-    (hub_core::anim::crosses(e) && others.all(|k| free(k)) && free(&format!("{dev}/board"))).then(|| places.get(bar).map(|p| (e, *p))).flatten()
+    let free = |k: &str| light(k).is_none_or(|l| l.effect == Effect::Chase || hub_core::anim::frame(&l, 0.0).is_none());
+    let others = places.keys().filter(|k| k.split('/').next() == Some(dev) && *k != dev);
+    (light(bar)?.effect == Effect::Chase && others.into_iter().all(|k| free(k)) && free(&format!("{dev}/board"))).then(|| places.get(bar).copied()).flatten()
 }
 
 /// El cambio suave, llevado salida a salida, y si la luz está cruzando la barra.
@@ -178,9 +177,9 @@ fn send_frame(devices: &mut [Box<dyn Device>], wanted: &[(DeviceId, Vec<Lighting
             if let Some((z, want, turn)) = bar {
                 let k = player.sweep(&want, turn).filter(|_| !fader.fading(lay, &id));
                 // Si se llega tarde se deja para la vuelta siguiente: se cortaría a medias.
-                if let Some((_, color)) = k.filter(|k| !fader.1 && k.0 < 0.1) {
+                if k.is_some_and(|k| !fader.1 && k < 0.1) {
                     let mut go = l.clone();
-                    go[z] = Lighting { effect: Effect::Static, color, ..want };
+                    go[z] = Lighting { effect: Effect::Static, ..want };
                     fader.1 = d.sweep(z, &go).is_ok();
                 }
                 fader.1 &= k.is_some();
@@ -545,9 +544,8 @@ mod tests {
             Ok(())
         }
         fn sweep(&mut self, zone: usize, l: &[Lighting]) -> Result<(), hub_core::DeviceError> {
-            let dark = hub_core::Rgb::new(0, 0, 0);
-            assert!(zone == 1 && l[1].effect == Effect::Static && l[1].color != dark);
-            assert!(l[2].color == dark || l[2].color == l[1].color, "los delanteros, a oscuras o ya del color que cruza: {l:?}");
+            assert_eq!((zone, l[1].color, l[1].effect), (1, hub_core::Rgb::new(0, 200, 0), Effect::Static));
+            assert!(l.iter().enumerate().all(|(i, l)| i == 1 || l.color == hub_core::Rgb::new(0, 0, 0)), "lo demás, a oscuras: {l:?}");
             self.0.lock().unwrap().push(true);
             Ok(())
         }
@@ -566,30 +564,27 @@ mod tests {
         assert!(turn([neon, chase, still, chase]).is_some(), "JRGB1 no alimenta nada");
         assert_eq!(turn([chase, chase, neon, chase]), None, "los delanteros se quedarían parados");
         assert_eq!(turn([chase, neon, chase, chase]), None);
+        let mut player = hub_core::anim::Player::default();
+        player.bar = turn([chase; 4]);
+        let log = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+        let mut devices: Vec<Box<dyn Device>> = vec![Box::new(Board(log.clone()))];
         let on = BTreeSet::from([id.as_str().to_string()]);
-        for (e, times) in [(Effect::Chase, 4..=5), (Effect::Neon, 5..=7), (Effect::Wave, 5..=7), (Effect::Ocean, 3..=5)] {
-            let light = Lighting { effect: e, ..chase };
-            let mut player = hub_core::anim::Player::default();
-            player.bar = turn([light; 4]);
-            let log = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
-            let mut devices: Vec<Box<dyn Device>> = vec![Box::new(Board(log.clone()))];
-            let mut fader = Fades::default();
-            let (mut quiet, mut gaps) = (0, vec![]);
-            for i in 0..60 * 30 {
-                let now = i as f64 / 60.0;
-                player.advance(now);
-                let before = log.lock().unwrap().len();
-                assert!(send_frame(&mut devices, &[(id.clone(), vec![light; 4])], &lay, &on, &player, &mut fader, now), "sigue animando");
-                match log.lock().unwrap().get(before) {
-                    None => quiet += 1,
-                    Some(false) if quiet > 0 => gaps.push(std::mem::take(&mut quiet)),
-                    _ => {}
-                }
+        let mut fader = Fades::default();
+        let (mut quiet, mut gaps) = (0, vec![]);
+        for i in 0..60 * 30 {
+            let now = i as f64 / 60.0;
+            player.advance(now);
+            let before = log.lock().unwrap().len();
+            assert!(send_frame(&mut devices, &[(id.clone(), vec![chase; 4])], &lay, &on, &player, &mut fader, now), "sigue animando");
+            match log.lock().unwrap().get(before) {
+                None => quiet += 1,
+                Some(false) if quiet > 0 => gaps.push(std::mem::take(&mut quiet)),
+                _ => {}
             }
-            let sweeps = log.lock().unwrap().iter().filter(|s| **s).count();
-            assert!(times.contains(&sweeps), "{e:?}: una por color o por vuelta: {sweeps}");
-            assert!(gaps.len() >= 3 && gaps.iter().all(|g| (129..=133).contains(g)), "{e:?}: silencio hasta que cruza: {gaps:?}");
         }
+        let sweeps = log.lock().unwrap().iter().filter(|s| **s).count();
+        assert!((4..=5).contains(&sweeps), "una por vuelta: {sweeps}");
+        assert!(gaps.len() >= 4 && gaps.iter().all(|g| (129..=133).contains(g)), "silencio hasta que cruza: {gaps:?}");
     }
 
     #[test]

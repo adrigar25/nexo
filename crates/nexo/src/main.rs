@@ -93,6 +93,10 @@ fn main() -> eframe::Result {
                 nexo.updater = update::Updater::start(nexo.cfg.auto_update, move |m| shared.lock().unwrap().message = Some(m), ctx);
                 nexo.ensure_agent();
                 hub_system::system::on_quit(quit);
+                // Las luces del escritorio tienen su propio enchufe: sin avisarlas se quedan encendidas.
+                hub_system::system::on_session_end(|| {
+                    hub_devices::govee::switch_off();
+                });
                 let (home, ctx) = (nexo.home_asked.clone(), cc.egui_ctx.clone());
                 hub_system::system::on_home(move || {
                     home.store(true, std::sync::atomic::Ordering::SeqCst);

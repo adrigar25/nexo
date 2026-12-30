@@ -251,6 +251,11 @@ pub fn run(dry_run: bool) {
         crate::battery::watch(dry_run);
         crate::cooling::watch(dry_run);
         crate::update::watch(dry_run);
+        if !dry_run {
+            hub_system::system::on_session_end(|| {
+                hub_devices::govee::switch_off();
+            });
+        }
         SetTimer(Some(hwnd), REMAP_TIMER, REMAP_EVERY_MS, None);
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -258,6 +263,9 @@ pub fn run(dry_run: bool) {
             DispatchMessageW(&msg);
         }
         crate::cooling::stop();
+        if !dry_run && !hub_system::system::updating() {
+            hub_devices::govee::switch_off();
+        }
     }
 }
 

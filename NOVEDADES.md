@@ -1,5 +1,11 @@
 # Novedades
 
+## 0.2.3
+- Las luces del escritorio se apagan al apagar el PC y al salir de Nexo
+- La barra de la gráfica está siempre llena: cambia de color entera, sin apagarse
+- En los efectos que viajan, la luz va de los ventiladores delanteros a la barra, sin esperas
+- Las luces de la placa base ya no tiran a rojo en los colores mezclados
+
 ## 0.2.2
 - En «Neón», «Ola» y «Océano», cada color nuevo cruza la barra de la gráfica
 - En esos efectos cada color dura más, para que le dé tiempo a cruzar

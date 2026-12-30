@@ -66,6 +66,7 @@ pub fn install(window: Window) -> bool {
         crate::log("--install se lanza desde la descarga");
         return false;
     };
+    system::claim_update();
     let tray = system::tray_running();
     let r = selfupdate::install(&new, close_old, |dir| {
         let start = |exe: &str, arg: &str| {

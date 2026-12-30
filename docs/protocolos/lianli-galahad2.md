@@ -83,3 +83,18 @@ ventana cerrada. Mientras tanto Hub PC no envía nada, tampoco la pregunta de rp
 
 ## Sin comprobar en este PC
 Todo lo que implica escribir: colores, efectos, los 24 LED de los ventiladores y la lectura de rpm.
+
+## Probado en este PC (30/12/2026, ventiladores del radiador, orden `85`)
+- **El número de LED sirve para pintar**: con Static, los LED que quedan fuera de la cuenta conservan su color. Subiendo la
+  cuenta de 1 a 24, el color nuevo tapa al viejo poco a poco desde el lado del cable, sin apagar nada.
+- Al revés (todo del nuevo y encima el viejo en cada vez menos LED) también pinta, pero a 16 repasos por segundo parpadea.
+- 5 Runway con dos colores: un punto del primero corre de punta a punta sobre el segundo. Al usuario le gusta.
+- 8, 15 y 16: un segundo en rojo y nada más; los ventiladores no los hacen.
+- Cable en Y de la bomba (pieza N del manual): una punta ARGB de 3 contactos y otra PWM de 4, por separado.
+- Conectores vistos en foto (30/12/2026): la punta de luz de la Y y la de los ventiladores son de 3 contactos seguidos con
+  pestañas, **no** el ARGB de placa (3 pines y un hueco). El manual (pág. 7) trae un adaptador de esa punta a ARGB macho de
+  placa, que se quita para poner los ventiladores: sirve para la barra (adaptador ELV8, punta MSI). Para llevar los
+  ventiladores a JRAINBOW1 haría falta otro adaptador, que no viene en la caja.
+- Segunda prueba (30/12/2026): al revés cada 4 ms y cada 12 ms «Parpadea mucho»; a saltos parpadea menos pero no parece que pinte.
+  El usuario ve parpadeo en todas, así que pintar mandando órdenes seguidas queda descartado, y con ello cambiar los cables.
+  Los modos del aparato (1–16, comunes con la bomba en lian-li-linux) no traen ninguno descrito como «un color tapa a otro».

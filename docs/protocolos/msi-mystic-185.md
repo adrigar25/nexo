@@ -38,3 +38,9 @@ Hub PC solo cambia los bytes de las 4 zonas de la tabla; el resto se reenvía ig
 - Descartado por el usuario el 29/12/2026: no hacer LED a LED ni actualizar el firmware del chip.
 - `Save to Device` dejó sin luces una 7C56 (OpenRGB #3536): el byte 184 va siempre a 0.
 - Pendiente: en JRAINBOW2 los 2 bits bajos de cada color se cuelan en el canal vecino (OpenRGB !3914, #3442); se arregla con `& 0xFC`.
+
+## Segundo color en JRAINBOW1 (probado con el usuario el 30/12/2026)
+
+Barra de 26 LED, color amarillo y segundo color rojo. Los modos 23 (color wave), 36 (stack), 7 (meteor) y 27 (visor) no usan
+el segundo color: siempre van sobre negro. El 24 (marquee) enciende la barra entera de golpe. 23, 36 y 7 avanzan de atrás
+adelante y no hay forma conocida de darles la vuelta. Pintar un color sobre otro exige LED a LED (0x53), descartado.
