@@ -72,7 +72,7 @@ fn main() -> eframe::Result {
             let acrylic = want_acrylic && hwnd != 0 && backdrop::enable_acrylic(windows::Win32::Foundation::HWND(hwnd as *mut _));
             let t = theme::Theme::dark(accent);
             t.apply(&cc.egui_ctx);
-            let (tx, rx) = worker::spawn(dry_run, store.clone(), cfg.enabled.clone(), cfg.tuning(), tower::places(&cfg), cc.egui_ctx.clone());
+            let (tx, rx) = worker::spawn(dry_run, store.clone(), cfg.enabled.clone(), cfg.tuning(), tower::places(&cfg), tower::bar(&cfg), cc.egui_ctx.clone());
             let mut nexo = ui::Nexo::new(t, acrylic, dry_run, dir, store, cfg, tx, rx, &cc.egui_ctx);
             nexo.hwnd = hwnd;
             // Tras actualizarse vuelve como estaba: escondida junto al reloj, sin asomar.

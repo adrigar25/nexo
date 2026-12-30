@@ -121,6 +121,11 @@ pub trait Device: Send {
     fn set_zones(&mut self, _l: &[Lighting]) -> Result<(), DeviceError> {
         Err(DeviceError::Unsupported)
     }
+    /// Como `set_zones`, pero la luz recorre una vez la salida `zone` de punta a punta. Mientras dura
+    /// (`anim::SWEEP_S`) no se le puede mandar nada más: cualquier orden la haría empezar de nuevo.
+    fn sweep(&mut self, _zone: usize, _l: &[Lighting]) -> Result<(), DeviceError> {
+        Err(DeviceError::Unsupported)
+    }
     fn settings(&mut self) -> Vec<Setting> {
         vec![]
     }

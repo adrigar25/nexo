@@ -140,6 +140,8 @@ pub struct Nexo {
     pub editor_h: f32,
     /// Las mismas animaciones que se mandan a los aparatos, para pintarlas.
     pub player: hub_core::anim::Player,
+    /// Por dónde va la luz en la barra de la gráfica (0–1) y cuándo se calculó.
+    pub crossing: Option<(f32, f64)>,
     /// Último minuto de uso, para las gráficas.
     pub hist: crate::history::History,
     /// Fecha de `profiles.toml` la última vez que lo leímos o guardamos.
@@ -212,6 +214,7 @@ impl Nexo {
         let places = tower::places(&cfg);
         let updater = crate::update::Updater::idle(cfg.auto_update);
         let mut n = Nexo {
+            crossing: None,
             t,
             acrylic,
             dry_run,
@@ -474,7 +477,15 @@ impl Nexo {
             return Lit::OFF;
         }
         let a = 0.35 + 0.65 * l.brightness as f32 / 100.0;
+        self.player.bar = crate::worker::bar_turn(tower::bar(&self.cfg), &self.places, |k| self.store.lighting_for(&DeviceId(k.into())));
         self.player.advance(time);
+        if l.effect == Effect::Chase && self.player.bar == Some(place) {
+            // Pasada la punta sigue contando como cruzada: si no, al apagarse se vería la barra entera.
+            let k = self.player.sweep(&l, place);
+            self.animating = true;
+            self.crossing = Some((k.unwrap_or(1.5), time));
+            return Lit { color: Some(rgb32(l.color)), a: if k.is_some() { a } else { 0.0 } };
+        }
         let Some(f) = self.player.frame(&l, place) else { return Lit { color: Some(rgb32(l.color)), a } };
         self.animating = true;
         // El color entero y, aparte, cuánto se enciende: así el dibujo se apaga sin ensuciarse.
@@ -488,7 +499,7 @@ impl Nexo {
     /// Vuelve a calcular el turno de cada pieza en los efectos que viajan.
     pub fn send_places(&mut self) {
         self.places = tower::places(&self.cfg);
-        let _ = self.tx.send(Cmd::Places(self.places.clone()));
+        let _ = self.tx.send(Cmd::Places(self.places.clone(), tower::bar(&self.cfg)));
     }
 
     /// Enciende cada salida de un color fijo y apaga lo demás de la torre, para ver qué alimenta cada una.

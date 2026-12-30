@@ -283,7 +283,8 @@ impl Nexo {
             }
             None => Led::ALL.map(|led| of(self.lit_led(led, now))).to_vec(),
         };
-        self.tower.paint(&p, r, |led| lits[Led::ALL.iter().position(|l| *l == led).unwrap()]);
+        let cross = self.crossing.filter(|c| self.wiring.is_none() && c.1 == now).map(|c| c.0);
+        self.tower.paint(&p, r, cross, |led| lits[Led::ALL.iter().position(|l| *l == led).unwrap()]);
         if self.wiring.is_none() {
             let y = r.bottom() - 15.0 - t.pad;
             let ready = self.snap(Part::Board.device_id()).is_some();

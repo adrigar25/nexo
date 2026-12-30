@@ -19,6 +19,11 @@ pub const WAVE_S: f32 = 18.0;
 /// Lo que tarda el destello del recorrido en encenderse y en apagarse.
 const CHASE_UP: f32 = 0.16;
 const CHASE_TAIL: f32 = 0.75;
+/// Lo que tarda la luz en cruzar la barra de la gráfica. Lo lleva el chip: no cambia con la velocidad.
+pub const SWEEP_S: f64 = 2.2;
+/// Espera de la barra a que se apague la pieza anterior, y hueco normal entre dos piezas.
+const SWEEP_LEAD: f64 = 0.45;
+const SWEEP_GAP: f64 = 0.44;
 pub const STARS_S: f32 = 20.0;
 pub const STORM_S: f32 = 14.0;
 pub const PARTY_S: f32 = 9.0;
@@ -224,6 +229,8 @@ fn run_time(e: Effect) -> f64 {
 #[derive(Debug, Clone, Default)]
 pub struct Player {
     pub tuning: Tuning,
+    /// Turno de la barra que la luz recorre de punta a punta en el recorrido, si hay una.
+    pub bar: Option<f32>,
     phase: std::collections::BTreeMap<&'static str, f64>,
     last: Option<f64>,
     /// Tiempo perdido en paradas, que se recupera poco a poco para no salirse del compás.
@@ -233,6 +240,36 @@ pub struct Player {
 impl Player {
     pub fn new(tuning: Tuning) -> Player {
         Player { tuning, ..Default::default() }
+    }
+
+    /// Lo que se alarga la vuelta para que la barra vaya sola.
+    fn pause(&self) -> f64 {
+        SWEEP_LEAD - SWEEP_GAP + SWEEP_S * self.tuning.rate(Effect::Chase)
+    }
+
+    /// Segundos de una vuelta entera del efecto.
+    fn lap(&self, e: Effect) -> f64 {
+        if e == Effect::Chase && self.bar.is_some() { period(e) + self.pause() } else { period(e) }
+    }
+
+    /// Tiempo del efecto en la pieza que tiene el turno `place`.
+    fn local(&self, e: Effect, place: f32) -> f64 {
+        let late = match self.bar.filter(|_| e == Effect::Chase) {
+            Some(b) if place > b => self.pause(),
+            Some(b) if place == b => SWEEP_LEAD,
+            _ => 0.0,
+        };
+        let t = self.phase.get(e.id()).copied().unwrap_or(0.0);
+        (t - place as f64 * run_time(e) - late).rem_euclid(self.lap(e))
+    }
+
+    /// Por dónde va la luz en la barra (0–1), mientras la recorre.
+    pub fn sweep(&self, l: &Lighting, place: f32) -> Option<f32> {
+        if l.effect != Effect::Chase || self.bar != Some(place) {
+            return None;
+        }
+        let k = self.local(l.effect, place) / (SWEEP_S * self.tuning.rate(l.effect));
+        (k < 1.0).then_some(k as f32)
     }
 
     /// Avanza hasta `now` (segundos). Tras una parada sigue donde estaba, sin saltar.
@@ -247,8 +284,9 @@ impl Player {
         let dt = step + extra;
         self.last = Some(now);
         for e in Effect::ALL {
+            let (rate, lap) = (self.tuning.rate(*e), self.lap(*e));
             let p = self.phase.entry(e.id()).or_insert(0.0);
-            *p = (*p + dt * self.tuning.rate(*e)) % period(*e);
+            *p = (*p + dt * rate) % lap;
         }
     }
 
@@ -256,15 +294,17 @@ impl Player {
     /// lo más encendido al respirar, el rojo en el arcoíris.
     pub fn align(&mut self, e: Effect, since: f64) {
         let top = if e == Effect::Breathing { period(e) / 2.0 } else { 0.0 };
-        self.phase.insert(e.id(), (top + since * self.tuning.rate(e)).rem_euclid(period(e)));
+        self.phase.insert(e.id(), (top + since * self.tuning.rate(e)).rem_euclid(self.lap(e)));
         self.debt = 0.0;
     }
 
     /// Color de este instante. `place` (0–1) es el turno de la pieza: 0 es la primera.
     pub fn frame(&self, l: &Lighting, place: f32) -> Option<Lighting> {
-        let t = self.phase.get(l.effect.id()).copied().unwrap_or(0.0);
-        let len = period(l.effect);
-        let t = (t - place as f64 * run_time(l.effect)).rem_euclid(len);
+        let mut t = self.local(l.effect, place);
+        if l.effect == Effect::Chase && self.bar.is_some() {
+            // La barra la mueve el chip; y en lo que se alarga la vuelta, a oscuras.
+            t = if self.bar == Some(place) { period(l.effect) - 0.01 } else { t.min(period(l.effect) - 0.01) };
+        }
         frame_with(l, t as f32, self.tuning.breath)
     }
 }
@@ -431,6 +471,43 @@ mod tests {
         }
         assert_eq!(order, (0..9).collect::<Vec<_>>());
         assert!(most <= 2, "{most} encendidas a la vez");
+    }
+
+    /// La barra tiene la placa para ella sola: de lo contrario, el chip empezaría de nuevo.
+    #[test]
+    fn while_the_light_crosses_the_bar_everything_else_is_dark() {
+        for (speed, circle) in [(100, false), (25, false), (300, false), (100, true), (300, true)] {
+            let n = 8;
+            let place = |i: usize| i as f32 * if circle { 1.0 } else { 0.95 } / n as f32;
+            for bar in 0..n {
+                let mut p = Player::new(Tuning { speed: [("chase".to_string(), speed)].into(), ..Default::default() });
+                p.bar = Some(place(bar));
+                let (mut order, mut crossing, mut long) = (vec![], 0, 0);
+                for i in 0..60 * 60 {
+                    p.advance(i as f64 / 60.0);
+                    let lit: Vec<usize> = (0..n).filter(|k| p.frame(&l(Effect::Chase), place(*k)).unwrap().color.r > 2).collect();
+                    let who = match p.sweep(&l(Effect::Chase), place(bar)) {
+                        Some(_) => {
+                            assert!(lit.is_empty(), "velocidad {speed}, barra {bar}: {lit:?} encendidas");
+                            crossing += 1;
+                            Some(bar)
+                        }
+                        None => {
+                            long = long.max(std::mem::take(&mut crossing));
+                            lit.last().copied().filter(|k| p.frame(&l(Effect::Chase), place(*k)).unwrap().color.r > 120)
+                        }
+                    };
+                    if let Some(w) = who.filter(|w| order.last() != Some(w)) {
+                        order.push(w);
+                    }
+                }
+                assert!((130..=134).contains(&long), "dura siempre lo mismo: {long} fotogramas a {speed}");
+                let from = order.iter().position(|k| *k == 0).unwrap();
+                if speed <= 100 {
+                    assert_eq!(order[from..from + n], (0..n).collect::<Vec<_>>(), "barra {bar}");
+                }
+            }
+        }
     }
 
     /// Con los colores en cadena nunca hay más de dos a la vez: el que llega y el que se va.

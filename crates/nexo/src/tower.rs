@@ -252,6 +252,13 @@ pub fn places(cfg: &AppConfig) -> BTreeMap<String, f32> {
     out
 }
 
+/// Salida que alimenta solo la barra de la gráfica: la luz puede recorrerla de punta a punta.
+pub fn bar(cfg: &AppConfig) -> Option<&'static str> {
+    let k = cfg.tower.get(Piece::Holder.id())?;
+    let alone = Piece::ALL.iter().filter(|p| cfg.tower.get(p.id()) == Some(k)).count() == 1;
+    OUTPUTS.iter().map(|o| o.key).find(|o| o == k && alone && o.contains("/jrainbow"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,6 +286,10 @@ mod tests {
         // Tal como está cableado este PC.
         let w = Wiring { answers: [Some(2), Some(2), Some(4), Some(1)], focus: None };
         let o = order(&AppConfig { tower: w.map(), ..Default::default() });
+        let bar_of = |a| bar(&AppConfig { tower: Wiring { answers: a, focus: None }.map(), ..Default::default() });
+        assert_eq!(bar_of([Some(2), Some(2), Some(4), Some(1)]), Some("msi-mystic-7c56/jrainbow1"));
+        assert_eq!(bar_of([Some(1), Some(1), Some(4), Some(1)]), None, "compartida con los delanteros");
+        assert_eq!(bar(&AppConfig::default()), None);
         assert_eq!(o, ["msi-mystic-7c56/jrainbow2", FANS, "ram", PUMP, "gpu-gigabyte-rgb", "msi-mystic-7c56/jrainbow1", BOARD, "ds4", "govee-strip"]);
     }
 

@@ -27,7 +27,8 @@ pub enum Cmd {
     Setting(DeviceId, String, SettingValue),
     Profile(Box<ProfileStore>),
     /// Turno de cada aparato o salida (`aparato/salida`) en los efectos que viajan.
-    Places(BTreeMap<String, f32>),
+    /// Turno de cada pieza y qué salida es la barra de la gráfica.
+    Places(BTreeMap<String, f32>, Option<&'static str>),
     /// Prueba de conectores: esos aparatos se quedan con esas luces; vacío = vuelven a la suya.
     Test(Vec<(DeviceId, Vec<Lighting>)>),
     /// Aparatos activados por el usuario (ver `hub_core::config::OPT_IN`).
@@ -70,6 +71,8 @@ pub struct Layout {
     pub fast: Vec<DeviceId>,
     pub zones: BTreeMap<DeviceId, &'static [&'static str]>,
     pub places: BTreeMap<String, f32>,
+    /// Salida (`aparato/salida`) que la luz puede recorrer de punta a punta.
+    pub bar: Option<&'static str>,
 }
 
 impl Layout {
@@ -80,6 +83,12 @@ impl Layout {
             Some(z) => z.iter().map(|z| self.places.get(&format!("{id}/{z}", id = id.as_str())).copied().unwrap_or(own)).collect(),
             None => vec![own],
         })
+    }
+
+    /// Qué salida del aparato es la barra.
+    fn bar_zone(&self, id: &DeviceId) -> Option<usize> {
+        let z = self.bar?.strip_prefix(id.as_str())?.strip_prefix('/')?;
+        self.zones.get(id)?.iter().position(|n| *n == z)
     }
 
     /// Nombre con el que se sigue el cambio suave de cada salida.
@@ -95,9 +104,19 @@ impl Layout {
     }
 }
 
-/// El cambio suave, llevado salida a salida.
+/// Turno de la barra si la luz la puede recorrer ahora: mientras cruza no se le puede mandar nada a la
+/// placa, así que lo demás que cuelga de ella tiene que estar quieto o ir también en el recorrido.
+pub fn bar_turn(bar: Option<&str>, places: &BTreeMap<String, f32>, light: impl Fn(&str) -> Option<Lighting>) -> Option<f32> {
+    let bar = bar?;
+    let dev = bar.split('/').next()?;
+    let free = |k: &str| light(k).is_none_or(|l| l.effect == Effect::Chase || hub_core::anim::frame(&l, 0.0).is_none());
+    let others = places.keys().filter(|k| k.split('/').next() == Some(dev) && *k != dev);
+    (light(bar)?.effect == Effect::Chase && others.into_iter().all(|k| free(k)) && free(&format!("{dev}/board"))).then(|| places.get(bar).copied()).flatten()
+}
+
+/// El cambio suave, llevado salida a salida, y si la luz está cruzando la barra.
 #[derive(Default)]
-struct Fades(Fader);
+struct Fades(Fader, bool);
 
 impl Fades {
     fn sent(&mut self, lay: &Layout, id: &DeviceId, l: &[Lighting]) {
@@ -154,6 +173,21 @@ fn send_frame(devices: &mut [Box<dyn Device>], wanted: &[(DeviceId, Vec<Lighting
             continue;
         }
         if let Some(d) = devices.iter_mut().find(|d| d.id() == id) {
+            let bar = lay.bar_zone(&id).and_then(|z| Some((z, *wanted.iter().find(|w| w.0 == id)?.1.get(z)?, *lay.turns(&id)?.get(z)?)));
+            if let Some((z, want, turn)) = bar {
+                let k = player.sweep(&want, turn).filter(|_| !fader.fading(lay, &id));
+                // Si se llega tarde se deja para la vuelta siguiente: se cortaría a medias.
+                if k.is_some_and(|k| !fader.1 && k < 0.1) {
+                    let mut go = l.clone();
+                    go[z] = Lighting { effect: Effect::Static, ..want };
+                    fader.1 = d.sweep(z, &go).is_ok();
+                }
+                fader.1 &= k.is_some();
+                if fader.1 {
+                    any = true;
+                    continue;
+                }
+            }
             // Un fallo aquí ya se ve en el estado de la tarjeta; no se avisa 30 veces por segundo.
             let _ = put(d.as_mut(), &l);
             fader.sent(lay, &id, &l);
@@ -183,7 +217,7 @@ fn live(wanted: &[(DeviceId, Vec<Lighting>)], testing: &[DeviceId]) -> Wanted {
 /// ¿Hay que volver a leer los aparatos tras esta orden? Un cambio de luz o de respiración no lo
 /// necesita, y leerlos para la animación: al arrastrar una barra llegan decenas seguidas.
 fn needs_refresh(cmd: &Cmd) -> bool {
-    !matches!(cmd, Cmd::Light(_) | Cmd::Anim(_) | Cmd::Align(..) | Cmd::Places(_))
+    !matches!(cmd, Cmd::Light(_) | Cmd::Anim(_) | Cmd::Align(..) | Cmd::Places(..))
 }
 
 /// Fotograma de este instante para los aparatos que Nexo anima él: todos salen del mismo reloj.
@@ -198,17 +232,17 @@ pub fn frames(wanted: &[(DeviceId, Vec<Lighting>)], lay: &Layout, player: &hub_c
         .collect()
 }
 
-pub fn spawn(dry_run: bool, store: ProfileStore, enabled: BTreeSet<String>, tuning: hub_core::anim::Tuning, places: BTreeMap<String, f32>, ctx: egui::Context) -> (Sender<Cmd>, Receiver<Msg>) {
+pub fn spawn(dry_run: bool, store: ProfileStore, enabled: BTreeSet<String>, tuning: hub_core::anim::Tuning, places: BTreeMap<String, f32>, bar: Option<&'static str>, ctx: egui::Context) -> (Sender<Cmd>, Receiver<Msg>) {
     let (cmd_tx, cmd_rx) = mpsc::channel::<Cmd>();
     let (msg_tx, msg_rx) = mpsc::channel::<Msg>();
     std::thread::Builder::new()
         .name("hardware".into())
-        .spawn(move || run(dry_run, store, enabled, tuning, places, ctx, cmd_rx, msg_tx))
+        .spawn(move || run(dry_run, store, enabled, tuning, places, bar, ctx, cmd_rx, msg_tx))
         .expect("hilo del hardware");
     (cmd_tx, msg_rx)
 }
 
-fn run(dry_run: bool, store: ProfileStore, mut enabled: BTreeSet<String>, tuning: hub_core::anim::Tuning, places: BTreeMap<String, f32>, ctx: egui::Context, rx: Receiver<Cmd>, tx: Sender<Msg>) {
+fn run(dry_run: bool, store: ProfileStore, mut enabled: BTreeSet<String>, tuning: hub_core::anim::Tuning, places: BTreeMap<String, f32>, bar: Option<&'static str>, ctx: egui::Context, rx: Receiver<Cmd>, tx: Sender<Msg>) {
     // El candado se suelta antes de esperar órdenes: así el agente puede aplicar entre medias.
     let guard = hub_devices::lock::hardware();
     let mut devices = hub_devices::registry::detect_all(dry_run);
@@ -226,7 +260,7 @@ fn run(dry_run: bool, store: ProfileStore, mut enabled: BTreeSet<String>, tuning
     // Animaciones comunes: lo que se pidió para cada aparato y un único reloj para todos.
     let fast: Vec<DeviceId> = devices.iter().filter(|d| d.fast_lighting()).map(|d| d.id()).collect();
     let zones = devices.iter().filter(|d| !d.zones().is_empty()).map(|d| (d.id(), d.zones())).collect();
-    let mut lay = Layout { fast: fast.clone(), zones, places };
+    let mut lay = Layout { fast: fast.clone(), zones, places, bar };
     let mut testing: Vec<DeviceId> = vec![];
     let from_store = |s: &ProfileStore, lay: &Layout, devices: &[Box<dyn Device>]| -> Wanted {
         devices.iter().filter_map(|d| Some((d.id(), lay.keys(&d.id()).iter().map(|k| s.lighting_for(k)).collect::<Option<_>>()?))).collect()
@@ -244,6 +278,12 @@ fn run(dry_run: bool, store: ProfileStore, mut enabled: BTreeSet<String>, tuning
     let mut last_settings = Instant::now();
     let mut next = Instant::now();
     loop {
+        player.bar = bar_turn(lay.bar, &lay.places, |k| {
+            let (id, _) = k.split_once('/')?;
+            let id = DeviceId(id.into());
+            let i = lay.keys(&id).iter().position(|x| x.as_str() == k)?;
+            wanted.iter().find(|w| w.0 == id)?.1.get(i).copied()
+        });
         if Instant::now() >= next {
             let _g = hub_devices::lock::hardware();
             if last_settings.elapsed() >= SETTINGS_EVERY {
@@ -344,8 +384,9 @@ fn run(dry_run: bool, store: ProfileStore, mut enabled: BTreeSet<String>, tuning
                     }
                 }
             }
-            Cmd::Places(p) => lay.places = p,
+            Cmd::Places(p, b) => (lay.places, lay.bar) = (p, b),
             Cmd::Test(list) => {
+                fader.1 = false;
                 // Al acabar, cada uno vuelve a su luz poco a poco desde el color de la prueba.
                 for id in std::mem::take(&mut testing) {
                     fader.begin(&lay, &id, clock.elapsed().as_secs_f64(), None, &[]);
@@ -460,6 +501,7 @@ mod tests {
             fast: vec![id.clone(), other.clone()],
             zones: [(id.clone(), &["a", "b"][..])].into(),
             places: [("placa/a".to_string(), 0.75), ("placa/b".to_string(), 0.25), ("ram".to_string(), 0.5)].into(),
+            bar: None,
         };
         let l = |effect| Lighting { effect, color: hub_core::Rgb::new(200, 0, 0), brightness: 100 };
         let mut player = hub_core::anim::Player::default();
@@ -479,6 +521,70 @@ mod tests {
         let still = frames(&[(id.clone(), vec![l(Effect::Breathing); 2])], &lay, &player);
         assert_eq!(still[0].1[0], still[0].1[1], "lo que no viaja va a la vez");
         assert!(live(&[(id.clone(), vec![l(Effect::Wave); 2])], &[id.clone()]).is_empty(), "en la prueba no se anima");
+    }
+
+    /// Apunta lo que recibe la placa: fotogramas y pasadas de la barra.
+    struct Board(std::sync::Arc<std::sync::Mutex<Vec<bool>>>);
+    impl Device for Board {
+        fn id(&self) -> DeviceId {
+            DeviceId("msi-mystic-7c56".into())
+        }
+        fn name(&self) -> String {
+            "placa".into()
+        }
+        fn status(&self) -> DeviceStatus {
+            DeviceStatus::Ok
+        }
+        fn set_lighting(&mut self, _: &Lighting) -> Result<(), hub_core::DeviceError> {
+            self.0.lock().unwrap().push(false);
+            Ok(())
+        }
+        fn set_zones(&mut self, _: &[Lighting]) -> Result<(), hub_core::DeviceError> {
+            self.0.lock().unwrap().push(false);
+            Ok(())
+        }
+        fn sweep(&mut self, zone: usize, l: &[Lighting]) -> Result<(), hub_core::DeviceError> {
+            assert_eq!((zone, l[1].color, l[1].effect), (1, hub_core::Rgb::new(0, 200, 0), Effect::Static));
+            assert!(l.iter().enumerate().all(|(i, l)| i == 1 || l.color == hub_core::Rgb::new(0, 0, 0)), "lo demás, a oscuras: {l:?}");
+            self.0.lock().unwrap().push(true);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn nothing_is_sent_to_the_board_while_the_light_crosses_the_bar() {
+        let id = DeviceId("msi-mystic-7c56".into());
+        let zones: &[&str] = &["jrgb1", "jrainbow1", "jrainbow2", "board"];
+        let cfg = hub_core::config::AppConfig { tower: crate::tower::Wiring { answers: [Some(2), Some(2), Some(4), Some(1)], focus: None }.map(), ..Default::default() };
+        let lay = Layout { fast: vec![id.clone()], zones: [(id.clone(), zones)].into(), places: crate::tower::places(&cfg), bar: crate::tower::bar(&cfg) };
+        let chase = Lighting { effect: Effect::Chase, color: hub_core::Rgb::new(0, 200, 0), brightness: 100 };
+        let turn = |l: [Lighting; 4]| bar_turn(lay.bar, &lay.places, |k| zones.iter().position(|z| k.ends_with(&format!("/{z}"))).map(|i| l[i]));
+        let neon = Lighting { effect: Effect::Neon, ..chase };
+        let still = Lighting { effect: Effect::Static, ..chase };
+        assert!(turn([neon, chase, still, chase]).is_some(), "JRGB1 no alimenta nada");
+        assert_eq!(turn([chase, chase, neon, chase]), None, "los delanteros se quedarían parados");
+        assert_eq!(turn([chase, neon, chase, chase]), None);
+        let mut player = hub_core::anim::Player::default();
+        player.bar = turn([chase; 4]);
+        let log = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+        let mut devices: Vec<Box<dyn Device>> = vec![Box::new(Board(log.clone()))];
+        let on = BTreeSet::from([id.as_str().to_string()]);
+        let mut fader = Fades::default();
+        let (mut quiet, mut gaps) = (0, vec![]);
+        for i in 0..60 * 30 {
+            let now = i as f64 / 60.0;
+            player.advance(now);
+            let before = log.lock().unwrap().len();
+            assert!(send_frame(&mut devices, &[(id.clone(), vec![chase; 4])], &lay, &on, &player, &mut fader, now), "sigue animando");
+            match log.lock().unwrap().get(before) {
+                None => quiet += 1,
+                Some(false) if quiet > 0 => gaps.push(std::mem::take(&mut quiet)),
+                _ => {}
+            }
+        }
+        let sweeps = log.lock().unwrap().iter().filter(|s| **s).count();
+        assert!((4..=5).contains(&sweeps), "una por vuelta: {sweeps}");
+        assert!(gaps.len() >= 4 && gaps.iter().all(|g| (129..=133).contains(g)), "silencio hasta que cruza: {gaps:?}");
     }
 
     #[test]

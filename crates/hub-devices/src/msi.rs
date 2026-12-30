@@ -26,7 +26,12 @@ const MODE_STATIC: u8 = 1;
 const MODE_BREATHING: u8 = 2;
 const MODE_LIGHTNING: u8 = 5;
 const MODE_MSI_RAINBOW: u8 = 9;
+/// Una luz que cruza la tira. Solo lo hacen las salidas JRAINBOW.
+const MODE_METEOR: u8 = 7;
 const SPEED_MEDIUM: u8 = 1;
+const SPEED_FAST: u8 = 2;
+/// Los LED de la barra del soporte de la gráfica, contados con el usuario (30-12-2026).
+const BAR_LEDS: u8 = 26;
 const FLAG_SYNC_JRGB: u8 = 1 << 7;
 const FLAG_CUSTOM_COLOR: u8 = 1 << 7;
 const FLAG_SYNC_JPIPE: u8 = (1 << 4) | (1 << 5);
@@ -161,6 +166,24 @@ impl Device for MsiMysticLight {
         };
         r
     }
+    fn sweep(&mut self, zone: usize, l: &[Lighting]) -> Result<(), DeviceError> {
+        let o = *ZONE_OFFSETS.get(zone).filter(|_| zone == 1 || zone == 2).ok_or(DeviceError::Unsupported)?;
+        // Primero esa salida apagada, y con el mismo informe de partida, la orden de cruzarla.
+        let mut dark = l.to_vec();
+        dark.get_mut(zone).ok_or(DeviceError::Unsupported)?.color = Rgb::new(0, 0, 0);
+        self.set_zones(&dark)?;
+        let lit: &Zones = l.try_into().map_err(|_| DeviceError::Unsupported)?;
+        let Some((base, at)) = &mut self.sent else { return Err(DeviceError::Unsupported) };
+        let mut new = base.clone();
+        apply_zones(&mut new, lit, &self.white);
+        new[o] = MODE_METEOR;
+        new[o + 4] = (new[o + 4] & !0x03) | SPEED_FAST;
+        new[o + 10] = BAR_LEDS;
+        new[SAVE_DATA] = 0;
+        // `sent` se queda con el informe sin movimiento y sigue valiendo al acabar: de ahí parte el siguiente.
+        *at += std::time::Duration::from_secs_f64(hub_core::anim::SWEEP_S);
+        self.transport.send_feature(&new)
+    }
     fn settings(&mut self) -> Vec<Setting> {
         let mut out = Vec::new();
         for ((key, name), w) in OUTPUTS.iter().zip(self.white) {
@@ -289,6 +312,28 @@ mod tests {
         let (mut busy, f) = device(Some(orig), vec!["MSI.CentralServer.exe"]);
         assert!(busy.set_zones(&[of(1, 1, 1); 4]).is_err());
         assert!(f.handle().lock().unwrap().features_sent.is_empty(), "con su programa abierto no se toca");
+    }
+
+    #[test]
+    fn the_light_crosses_one_output_and_the_next_order_leaves_no_trace() {
+        let orig = sample_report();
+        let (mut d, fake) = device(Some(orig.clone()), vec![]);
+        let of = |r, g, b| Lighting { effect: Effect::Static, color: Rgb::new(r, g, b), brightness: 100 };
+        let l = [of(0, 0, 0), of(0, 255, 0), of(255, 0, 0), of(0, 0, 0)];
+        d.sweep(1, &l).unwrap();
+        d.set_zones(&l).unwrap();
+        let sent = fake.handle().lock().unwrap().features_sent.clone();
+        let (go, after) = (&sent[sent.len() - 2], &sent[sent.len() - 1]);
+        assert_eq!((go[31], &go[32..35], go[35] & 0x03, go[41]), (7, &[0, 255, 0][..], 2, 26));
+        assert_eq!((go[42], &go[43..46]), (1, &[255, 0, 0][..]), "la otra salida, quieta");
+        assert_eq!((after[31], after[41]), (1, orig[41]), "el número de LED vuelve a ser el de antes");
+        assert!(sent.iter().all(|r| r[184] == 0), "nunca guardar en flash");
+        for z in [0, 3, 9] {
+            assert_eq!(d.sweep(z, &l), Err(DeviceError::Unsupported));
+        }
+        assert_eq!(fake.handle().lock().unwrap().features_sent.len(), sent.len());
+        let (mut busy, f) = device(Some(orig), vec!["MSI Center.exe"]);
+        assert!(busy.sweep(1, &l).is_err() && f.handle().lock().unwrap().features_sent.is_empty());
     }
 
     #[test]

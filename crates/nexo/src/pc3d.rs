@@ -103,6 +103,15 @@ impl Led {
         }
     }
 
+    /// Centro y fuerza ahora mismo: la luz que cruza el soporte se los lleva con ella.
+    fn now(self, run: Option<f32>) -> (V3, f32) {
+        let (p, _, k) = self.at();
+        match run.filter(|_| self == Led::Holder) {
+            Some(x) => ([50.0 + 244.0 * (x * 1.3 - 0.12).clamp(0.0, 1.0), p[1], p[2]], k * 0.5 * (1.0 - ((x - 0.85) / 0.15).clamp(0.0, 1.0))),
+            None => (p, k),
+        }
+    }
+
     /// Caja que se puede señalar con el ratón.
     fn bounds(self) -> (V3, V3) {
         let around = |c: V3, h: V3| (sub(c, h), add(c, h));
@@ -1504,7 +1513,7 @@ void main(){ vp=p; vn=n; vc=c; vm=m.yz; led=int(m.x); gl_Position=u_mvp*vec4(p,1
 
 const FRAG: &str = r#"#version 330 core
 in vec3 vp; in vec3 vn; in vec3 vc; in vec2 vm; flat in int led; out vec4 o;
-uniform vec3 u_eye; uniform int u_glass; uniform vec4 u_at[12]; uniform vec3 u_col[12];
+uniform vec3 u_eye; uniform int u_glass; uniform vec4 u_at[12]; uniform vec3 u_col[12]; uniform float u_run;
 void main(){
   vec3 v=normalize(u_eye-vp); vec3 n=normalize(vn); if(dot(n,v)<0.0) n=-n;
   float edge=pow(1.0-max(dot(n,v),0.0),4.0);
@@ -1545,7 +1554,10 @@ void main(){
     float sp=pow(max(dot(n,normalize(d+v)),0.0),26.0)*vm.y;
     l+=u_col[i]*a*(vc*df*2.0+0.0015*df+sp*0.30);
   }
-  if(led>=0){ vec3 e=u_col[led]; float k=vm.x; float w=max(e.r,max(e.g,e.b)); l+=e*k*1.25+vec3(w)*k*k*0.035; }
+  if(led>=0){ vec3 e=u_col[led]; float k=vm.x;
+    // La luz que cruza la barra del soporte: cabeza viva y una estela detrás.
+    if(led==10 && u_run>=0.0){ float d=u_run*1.3-(vp.x-50.0)/244.0; k*=smoothstep(-0.02,0.02,d)*smoothstep(0.34,0.06,d); }
+    float w=max(e.r,max(e.g,e.b)); l+=e*k*1.25+vec3(w)*k*k*0.035; }
   l=1.0-exp(-l*1.45);
   o=vec4(pow(l,vec3(1.0/2.2)),1.0);
 }"#;
@@ -1668,7 +1680,7 @@ impl Gl {
         }
     }
 
-    fn draw(&mut self, gl: &glow::Context, cam: Camera, open: bool, lights: [V3; LEDS], view: [i32; 4], clip: [i32; 4], screen: Option<glow::Framebuffer>) -> Result<(), String> {
+    fn draw(&mut self, gl: &glow::Context, cam: Camera, open: bool, lights: [V3; LEDS], run: Option<f32>, view: [i32; 4], clip: [i32; 4], screen: Option<glow::Framebuffer>) -> Result<(), String> {
         let size = [view[2].max(1), view[3].max(1)];
         let made = self.canvas(gl, size);
         unsafe {
@@ -1692,9 +1704,10 @@ impl Gl {
                 gl.use_program(Some(self.main));
                 gl.uniform_matrix_4_f32_slice(at(self.main, "u_mvp").as_ref(), false, &mvp);
                 gl.uniform_3_f32_slice(at(self.main, "u_eye").as_ref(), &eye);
-                let spots: Vec<f32> = Led::ALL.iter().flat_map(|l| { let (p, _, k) = l.at(); [p[0], p[1], p[2], k] }).collect();
+                let spots: Vec<f32> = Led::ALL.iter().flat_map(|l| { let (p, k) = l.now(run); [p[0], p[1], p[2], k] }).collect();
                 gl.uniform_4_f32_slice(at(self.main, "u_at[0]").as_ref(), &spots);
                 gl.uniform_3_f32_slice(at(self.main, "u_col[0]").as_ref(), lights.as_flattened());
+                gl.uniform_1_f32(at(self.main, "u_run").as_ref(), run.unwrap_or(-1.0));
                 gl.uniform_1_i32(at(self.main, "u_glass").as_ref(), 0);
                 gl.bind_vertex_array(Some(self.solid.0));
                 gl.draw_arrays(glow::TRIANGLES, 0, self.solid.1);
@@ -1713,7 +1726,7 @@ impl Gl {
                 gl.uniform_3_f32_slice(at(self.halo, "u_u").as_ref(), &up);
                 gl.bind_vertex_array(Some(self.empty));
                 for (l, c) in Led::ALL.iter().zip(&lights) {
-                    let (p, s, _) = l.at();
+                    let (s, p) = (l.at().1, l.now(run).0);
                     let p = add(p, mul(unit(sub(eye, p)), 14.0));
                     gl.uniform_3_f32_slice(at(self.halo, "u_c").as_ref(), &p);
                     gl.uniform_1_f32(at(self.halo, "u_s").as_ref(), s);
@@ -1761,8 +1774,8 @@ pub struct View {
 }
 
 impl View {
-    /// Dibuja la torre en `r`; `color` da la luz de cada punto (0 a 1, tal cual se ve en pantalla).
-    pub fn paint(&self, p: &egui::Painter, r: Rect, color: impl Fn(Led) -> V3) {
+    /// Dibuja la torre en `r`; `run` es por dónde va la luz que cruza la barra del soporte; `color` da la luz de cada punto (0 a 1, tal cual se ve en pantalla).
+    pub fn paint(&self, p: &egui::Painter, r: Rect, run: Option<f32>, color: impl Fn(Led) -> V3) {
         let lights = Led::ALL.map(|l| color(l).map(|v| v.max(0.0).powf(2.2)));
         let (cam, open, store) = (self.cam, self.open, self.gl.clone());
         let f = eframe::egui_glow::CallbackFn::new(move |info, painter| {
@@ -1770,7 +1783,7 @@ impl View {
             let mut s = store.lock().unwrap();
             let (v, c) = (info.viewport_in_pixels(), info.clip_rect_in_pixels());
             let failed = match s.get_or_insert_with(|| Gl::new(gl)) {
-                Ok(g) => g.draw(gl, cam, open, lights, [v.left_px, v.from_bottom_px, v.width_px, v.height_px], [c.left_px, c.from_bottom_px, c.width_px, c.height_px], painter.intermediate_fbo()).err(),
+                Ok(g) => g.draw(gl, cam, open, lights, run, [v.left_px, v.from_bottom_px, v.width_px, v.height_px], [c.left_px, c.from_bottom_px, c.width_px, c.height_px], painter.intermediate_fbo()).err(),
                 Err(_) => None,
             };
             if let Some(e) = failed {
