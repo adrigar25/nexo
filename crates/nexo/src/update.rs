@@ -12,7 +12,10 @@ use std::time::Duration;
 
 /// Con la ventana escondida se espera a que nadie esté usando el PC: el cambio apaga Nexo un instante.
 const QUIET_SECS: u32 = 60;
-pub const CARD_H: f32 = 20.0 * 2.0 + 32.0 + 2.0 * 60.0;
+/// Alto de cada fila de Ajustes y margen bajo la última.
+pub const ROW: f32 = 50.0;
+pub const FOOT: f32 = 10.0;
+pub const CARD_H: f32 = 20.0 + 32.0 + 2.0 * ROW + FOOT;
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum State {
@@ -56,9 +59,8 @@ impl Updater {
         let (state, auto, now) = (u.state.clone(), u.auto.clone(), u.now.clone());
         std::thread::spawn(move || {
             let Some(dir) = selfupdate::here() else { return };
-            if let Some(m) = selfupdate::just_updated(&dir) {
-                news(format!("Nexo se ha actualizado a la versión {}", m.version));
-            }
+            // Lo nuevo lo cuenta la ventana de novedades.
+            let _ = selfupdate::just_updated(&dir);
             let set = |s: State| {
                 *state.lock().unwrap() = s;
                 ctx.request_repaint();
@@ -162,7 +164,10 @@ impl Nexo {
         let pad = t.pad;
         w::card(&p, &t, r, 0.0);
         w::card_head(&p, &t, r.min + Vec2::splat(pad), w::I_UPDATE, "Versión de Nexo");
-        let row = |i: usize| Rect::from_min_size(Pos2::new(r.left() + pad, r.top() + pad + 32.0 + 60.0 * i as f32), Vec2::new(r.width() - 2.0 * pad, 60.0));
+        if w::button(ui, &t, Pos2::new(r.right() - pad, r.top() + pad + 12.0), true, None, "Novedades", Id::unique("version-novedades"), Btn::Plain, true) {
+            self.modal = Some(crate::ui::Modal::Changelog(None));
+        }
+        let row = |i: usize| Rect::from_min_size(Pos2::new(r.left() + pad, r.top() + pad + 32.0 + ROW * i as f32), Vec2::new(r.width() - 2.0 * pad, ROW));
         let line = |rr: Rect, title: &str, sub: &str, room: f32| {
             w::text(&p, Pos2::new(rr.left(), rr.center().y - 9.0), Align2::LEFT_CENTER, title, 13.0, W::Regular, t.t1);
             w::text_fit(&p, Pos2::new(rr.left(), rr.center().y + 10.0), Align2::LEFT_CENTER, sub, rr.width() - room, 12.0, W::Regular, t.t2);

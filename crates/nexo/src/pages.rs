@@ -1057,7 +1057,7 @@ impl Nexo {
 
     fn scrolled(&mut self, ui: &egui::Ui, c: Rect, content_h: f32) -> f32 {
         let max = (content_h - c.height()).max(0.0);
-        if ui.rect_contains_pointer(c) {
+        if ui.rect_contains_pointer(c) && self.modal.is_none() {
             self.scroll -= ui.input(|i| i.smooth_scroll_delta.y);
         }
         if let Some(v) = self.pin_scroll {
@@ -1497,36 +1497,54 @@ impl Nexo {
 
     // ------------------------------------------------------------------- Ajustes
 
+    /// Una sola columna: todas las tarjetas y todas las filas tienen los mismos bordes y la misma altura.
     pub(super) fn page_settings(&mut self, ui: &mut egui::Ui, c: Rect) {
+        use crate::update::{FOOT, ROW};
+        const LIGHTS: &str = "Nexo no les manda nada hasta que las actives: aún no se han probado con tu equipo.";
+        const APPS: &str = "Nexo arranca con Windows y lleva las luces. Quitar estas apps hace que el PC arranque antes; no se desinstalan y las puedes volver a poner.";
         let t = self.t.clone();
         let pad = t.pad;
-        // Nexo.
-        let n = startup::APPS.len();
-        let start_h = pad * 2.0 + 32.0 + 52.0 + 56.0 * n as f32;
-        let off = self.scrolled(ui, c, start_h + t.gap + crate::update::CARD_H);
+        let (left, width) = settings_column(c);
+        let note_h = |s: &str| ui.painter().layout(s.to_string(), crate::theme::font(12.0, W::Regular), t.t2, width - 2.0 * pad).size().y + 8.0;
+        let card_h = |rows: usize, note: f32| pad + 32.0 + note + ROW * rows as f32 + FOOT;
+        let heights = [card_h(3, 0.0), card_h(2, note_h(LIGHTS)), card_h(startup::APPS.len(), note_h(APPS)), crate::update::CARD_H];
+        let off = self.scrolled(ui, c, heights.iter().sum::<f32>() + 3.0 * t.gap);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(c));
         child.set_clip_rect(c.expand2(Vec2::new(30.0, 0.0)));
         let ui = &mut child;
         let p = ui.painter().clone();
-        let c = c.translate(Vec2::new(0.0, -off));
-        let left = cell(&t, c, 0, 2, c.top(), 0.0);
-        let r = Rect::from_min_size(left.min, Vec2::new(left.width(), pad * 2.0 + 32.0 + 3.0 * 60.0));
-        w::card(&p, &t, r, 0.0);
-        w::card_head(&p, &t, r.min + Vec2::splat(pad), w::I_POWER, "Nexo");
-        let mut y = r.top() + pad + 32.0;
+        let mut top = c.top() - off;
+        let [r1, r2, r3, r4] = heights.map(|h| {
+            let r = Rect::from_min_size(Pos2::new(left, top), Vec2::new(width, h));
+            top = r.bottom() + t.gap;
+            r
+        });
+        let head = |r: Rect, icon: &str, title: &str, note: &str| {
+            w::card(&p, &t, r, 0.0);
+            w::card_head(&p, &t, r.min + Vec2::splat(pad), icon, title);
+            w::text_wrap(&p, Pos2::new(r.left() + pad, r.top() + pad + 30.0), note, r.width() - 2.0 * pad, 12.0, t.t2);
+        };
+        // Las filas acaban donde el margen de abajo; el interruptor va a la derecha.
+        let line = |r: Rect, i: usize, n: usize, title: &str, sub: &str, colors: (Color32, Color32)| {
+            let y = r.bottom() - FOOT - ROW * (n - i) as f32;
+            let rr = Rect::from_min_size(Pos2::new(r.left() + pad, y), Vec2::new(r.width() - 2.0 * pad, ROW));
+            if i > 0 {
+                w::hline(&p, &t, rr.left()..=rr.right(), rr.top());
+            }
+            w::text(&p, Pos2::new(rr.left(), rr.center().y - 9.0), Align2::LEFT_CENTER, title, 13.0, W::Regular, colors.0);
+            w::text_fit(&p, Pos2::new(rr.left(), rr.center().y + 10.0), Align2::LEFT_CENTER, sub, rr.width() - 60.0, 12.0, W::Regular, colors.1);
+            Pos2::new(rr.right() - 40.0, rr.center().y - 11.0)
+        };
+
+        head(r1, w::I_POWER, "Nexo", "");
         let opts = [
             ("Aplicar las luces al encender el PC", "Pone tu perfil en cuanto entras en Windows, sin abrir la ventana", self.cfg.apply_at_login),
             ("Icono junto al reloj", "Al cerrar la ventana, Nexo sigue ahí con tus luces", self.cfg.tray),
             ("Batería junto al reloj", if self.cfg.tray { "Un icono para el ratón y otro para los cascos, con su carga" } else { "Necesita el icono junto al reloj" }, self.cfg.tray && self.cfg.tray_battery),
         ];
         for (i, (title, sub, on)) in opts.iter().enumerate() {
-            let rr = Rect::from_min_size(Pos2::new(r.left() + pad, y), Vec2::new(r.width() - 2.0 * pad, 60.0));
-            if i > 0 {
-                w::hline(&p, &t, rr.left()..=rr.right(), rr.top());
-            }
-            w::text(&p, Pos2::new(rr.left(), rr.center().y - 9.0), Align2::LEFT_CENTER, title, 13.0, W::Regular, t.t1);
-            w::text_fit(&p, Pos2::new(rr.left(), rr.center().y + 10.0), Align2::LEFT_CENTER, sub, rr.width() - 60.0, 12.0, W::Regular, t.t2);
-            if w::switch(ui, &t, Pos2::new(rr.right() - 40.0, rr.center().y - 11.0), *on, Id::unique(("nexo-opt", i)), i != 2 || self.cfg.tray) {
+            let at = line(r1, i, opts.len(), title, sub, (t.t1, t.t2));
+            if w::switch(ui, &t, at, *on, Id::unique(("nexo-opt", i)), i != 2 || self.cfg.tray) {
                 match i {
                     0 => self.cfg.apply_at_login = !on,
                     1 => self.cfg.tray = !on,
@@ -1538,38 +1556,20 @@ impl Nexo {
                     self.share_battery();
                 }
             }
-            y += 60.0;
         }
+
         // Aparatos que hay que activar.
-        let r2 = Rect::from_min_size(Pos2::new(left.left(), r.bottom() + t.gap), Vec2::new(left.width(), pad * 2.0 + 32.0 + 2.0 * 60.0 + 40.0));
-        w::card(&p, &t, r2, 0.0);
-        w::card_head(&p, &t, r2.min + Vec2::splat(pad), w::I_BULB, "Luces que activas tú");
-        let note = w::text_wrap(
-            &p,
-            Pos2::new(r2.left() + pad, r2.top() + pad + 30.0),
-            "Nexo no les manda nada hasta que las actives: aún no se han probado con tu equipo.",
-            r2.width() - 2.0 * pad,
-            12.0,
-            t.t2,
-        );
-        let mut y = note.bottom() + 6.0;
+        head(r2, w::I_BULB, "Luces que activas tú", LIGHTS);
         for (i, part) in [Part::Kb, Part::Aio].into_iter().enumerate() {
-            let rr = Rect::from_min_size(Pos2::new(r2.left() + pad, y), Vec2::new(r2.width() - 2.0 * pad, 60.0));
-            if i > 0 {
-                w::hline(&p, &t, rr.left()..=rr.right(), rr.top());
-            }
-            let inf = info(part);
-            w::text(&p, Pos2::new(rr.left() + 14.0, rr.center().y), Align2::CENTER_CENTER, inf.icon, 16.0, W::Icon, t.t2);
-            w::text(&p, Pos2::new(rr.left() + 36.0, rr.center().y - 9.0), Align2::LEFT_CENTER, inf.full, 13.0, W::Regular, t.t1);
             let found = self.snap(part.device_id()).is_some();
             let sub = match (found, part) {
                 (false, _) => "No detectado",
                 (true, Part::Kb) => "Puede borrar los colores por tecla que pusiste con Ozone",
                 (true, _) => "Solo luces: la bomba y los ventiladores no se tocan",
             };
-            w::text_fit(&p, Pos2::new(rr.left() + 36.0, rr.center().y + 10.0), Align2::LEFT_CENTER, sub, rr.width() - 100.0, 12.0, W::Regular, t.t2);
+            let at = line(r2, i, 2, info(part).full, sub, (t.t1, t.t2));
             let on = self.cfg.enabled.contains(part.device_id());
-            if w::switch(ui, &t, Pos2::new(rr.right() - 40.0, rr.center().y - 11.0), on, Id::unique(("optin-set", i)), found || on) {
+            if w::switch(ui, &t, at, on, Id::unique(("optin-set", i)), found || on) {
                 if on {
                     self.cfg.enabled.remove(part.device_id());
                     self.save_config();
@@ -1577,48 +1577,25 @@ impl Nexo {
                     self.modal = Some(Modal::Enable(part));
                 }
             }
-            y += 60.0;
         }
 
         // Apps de las marcas al iniciar Windows.
-        let right = cell(&t, c, 2, 2, c.top(), c.height());
         let (states, busy) = {
             let s = self.shared.lock().unwrap();
             (s.startup.clone(), s.busy)
         };
-        let r3 = Rect::from_min_size(right.min, Vec2::new(right.width(), start_h));
-        self.update_card(ui, Rect::from_min_size(Pos2::new(right.left(), r3.bottom() + t.gap), Vec2::new(right.width(), crate::update::CARD_H)));
-        w::card(&p, &t, r3, 0.0);
-        w::card_head(&p, &t, r3.min + Vec2::splat(pad), w::I_ROCKET, "Apps de las marcas al iniciar Windows");
+        head(r3, w::I_ROCKET, "Apps de las marcas al iniciar Windows", APPS);
         let removable = self.removable_at_startup();
         let label = if busy { "Esperando permiso…" } else { "Quitar todas del inicio" };
         if w::button(ui, &t, Pos2::new(r3.right() - pad, r3.top() + pad + 12.0), true, None, label, Id::unique("rm-all"), Btn::Strong, !busy && !removable.is_empty()) {
-            self.modal = Some(Modal::StartupOff(removable.clone()));
+            self.modal = Some(Modal::StartupOff(removable));
         }
-        w::text_wrap(
-            &p,
-            Pos2::new(r3.left() + pad, r3.top() + pad + 34.0),
-            "Nexo arranca con Windows y lleva las luces. Quitar estas apps hace que el PC arranque antes; no se desinstalan y las puedes volver a poner.",
-            r3.width() - 2.0 * pad,
-            12.0,
-            t.t2,
-        );
-        let mut y = r3.top() + pad + 32.0 + 52.0;
-        let Some(states) = states else {
-            w::text(&p, Pos2::new(r3.left() + pad, y + 20.0), Align2::LEFT_CENTER, "Mirando qué arranca con Windows…", 13.0, W::Regular, t.t3);
-            return;
-        };
         let ctx = ui.ctx().clone();
-        for (i, (a, st)) in startup::APPS.iter().zip(states.iter()).enumerate() {
-            let rr = Rect::from_min_size(Pos2::new(r3.left() + pad, y), Vec2::new(r3.width() - 2.0 * pad, 56.0));
-            if i > 0 {
-                w::hline(&p, &t, rr.left()..=rr.right(), rr.top());
-            }
-            let ic = Rect::from_min_size(Pos2::new(rr.left(), rr.center().y - 18.0), Vec2::splat(36.0));
-            p.rect_filled(ic, 10.0, white(0.06));
-            w::text(&p, ic.center(), Align2::CENTER_CENTER, w::I_ROCKET, 15.0, W::Icon, if st.at_startup { t.t1 } else { t.t3 });
-            let tx = ic.right() + 12.0;
-            w::text(&p, Pos2::new(tx, rr.center().y - 10.0), Align2::LEFT_CENTER, a.name, 14.0, W::Semi, if st.installed { t.t1 } else { t.t3 });
+        for (i, a) in startup::APPS.iter().enumerate() {
+            let Some(st) = states.as_ref().and_then(|s| s.get(i)) else {
+                line(r3, i, startup::APPS.len(), a.name, "Mirando si arranca con Windows…", (t.t3, t.t3));
+                continue;
+            };
             let state = match (st.installed, st.at_startup, st.running) {
                 (false, ..) => "No está instalada".to_string(),
                 (true, true, true) => "Arranca con Windows · abierta ahora".to_string(),
@@ -1627,17 +1604,25 @@ impl Nexo {
                 (true, false, false) => "No arranca con Windows".to_string(),
             };
             let sub = if a.keep { format!("{state} · {}", a.note) } else { state };
-            w::text_fit(&p, Pos2::new(tx, rr.center().y + 10.0), Align2::LEFT_CENTER, &sub, rr.right() - 56.0 - tx, 12.0, W::Regular, if a.keep { t.warn } else { t.t2 });
-            if st.installed && w::switch(ui, &t, Pos2::new(rr.right() - 40.0, rr.center().y - 11.0), st.at_startup, Id::unique(("startup", a.id)), !busy) {
+            let at = line(r3, i, startup::APPS.len(), a.name, &sub, (if st.installed { t.t1 } else { t.t3 }, if a.keep { t.warn } else { t.t2 }));
+            if st.installed && w::switch(ui, &t, at, st.at_startup, Id::unique(("startup", a.id)), !busy) {
                 if st.at_startup {
                     self.modal = Some(Modal::StartupOff(vec![a.id]));
                 } else {
                     self.set_startup(&ctx, vec![a.id], true);
                 }
             }
-            y += 56.0;
         }
+
+        self.update_card(ui, r4);
     }
+}
+
+/// Dónde empieza y cuánto mide la columna de Ajustes. Estrecha, para que cada interruptor quede cerca
+/// de su nombre, y en el centro, para que lo que sobre no quede todo a un lado.
+pub(super) fn settings_column(c: Rect) -> (f32, f32) {
+    let width = c.width().min(640.0);
+    ((c.center().x - width / 2.0).round(), width)
 }
 
 /// Cuántas filas se enseñan y cuántas se resumen en «y N más», si caben `max` renglones.

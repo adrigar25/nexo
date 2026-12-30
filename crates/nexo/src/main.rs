@@ -2,6 +2,7 @@
 //! Nexo: una ventana para las luces, los ajustes, los sensores y las versiones de tu PC.
 
 mod app;
+mod changelog;
 mod art;
 mod pc3d;
 mod tower;
@@ -38,6 +39,7 @@ fn main() -> eframe::Result {
     let dir = hub_devices::transport::data_dir();
     let store = ProfileStore::load(&dir);
     let first_run = !dir.join(hub_core::config::FILE).exists();
+    let known = dir.join("ajustes.toml").exists();
     let cfg = AppConfig::load(&dir);
     if !dry_run {
         // La primera vez Nexo pasa a ser la app que arranca con Windows; las demás veces se
@@ -55,7 +57,7 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_title(ui::TITLE)
             .with_icon(icon())
-            .with_inner_size(if std::env::var_os("NEXO_PEQUENA").is_some() { [1120.0, 720.0] } else { [1280.0, 800.0] })
+            .with_inner_size(if std::env::var_os("NEXO_PEQUENA").is_some() { [1120.0, 720.0] } else if std::env::var_os("NEXO_ANCHA").is_some() { [2560.0, 1400.0] } else { [1280.0, 800.0] })
             .with_min_inner_size([1120.0, 720.0])
             .with_decorations(false)
             .with_transparent(true),
@@ -91,6 +93,7 @@ fn main() -> eframe::Result {
             if !dry_run {
                 let (shared, ctx) = (nexo.shared.clone(), cc.egui_ctx.clone());
                 nexo.updater = update::Updater::start(nexo.cfg.auto_update, move |m| shared.lock().unwrap().message = Some(m), ctx);
+                nexo.modal = changelog::pending(&nexo.dir, known);
                 nexo.ensure_agent();
                 hub_system::system::on_quit(quit);
                 // Las luces del escritorio tienen su propio enchufe: sin avisarlas se quedan encendidas.
@@ -140,6 +143,9 @@ fn main() -> eframe::Result {
                 }
                 nexo.pin_curve = std::env::var_os("NEXO_CURVA").is_some();
                 nexo.pin_hover = std::env::var("NEXO_RATON").ok().and_then(|v| v.parse::<usize>().ok()).and_then(|i| art::Part::ALL.get(i).copied());
+                if let Ok(v) = std::env::var("NEXO_NOVEDADES") {
+                    nexo.modal = Some(ui::Modal::Changelog((!v.is_empty()).then_some(v)));
+                }
                 if std::env::var_os("NEXO_EFECTOS").is_some() {
                     nexo.modal = Some(ui::Modal::Effects);
                 }

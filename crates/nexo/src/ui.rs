@@ -81,6 +81,8 @@ pub struct Shared {
 pub enum Modal {
     /// Galería de efectos de luz.
     Effects,
+    /// Qué trae cada versión de Nexo; tras actualizar, solo lo nuevo desde la que se diga.
+    Changelog(Option<String>),
     Rename { old: String, text: String },
     Delete(String),
     Enable(Part),
@@ -1184,6 +1186,10 @@ impl Nexo {
     }
 
     fn modal(&mut self, ui: &mut egui::Ui, r: Rect) {
+        if let Some(Modal::Changelog(since)) = &self.modal {
+            let since = since.clone();
+            return self.changelog(ui, r, since);
+        }
         if matches!(self.modal, Some(Modal::Effects)) {
             return self.fx_gallery(ui, r);
         }
@@ -1193,7 +1199,7 @@ impl Nexo {
         ui.interact(r, Id::unique("modal-bg"), Sense::click_and_drag());
         p.rect_filled(r, 0.0, black(0.55));
         let (title, body, confirm, danger) = match m {
-            Modal::Effects => return,
+            Modal::Effects | Modal::Changelog(_) => return,
             Modal::Rename { old, .. } => (format!("Cambiar el nombre de «{old}»"), String::new(), "Guardar", false),
             Modal::Delete(n) => (format!("¿Borrar el perfil «{n}»?"), "Se borran sus colores y ajustes guardados. No se puede deshacer.".to_string(), "Borrar", true),
             Modal::Enable(part) => (
@@ -1252,7 +1258,7 @@ impl Nexo {
         } else if ok {
             let m = self.modal.take().unwrap();
             match m {
-                Modal::Effects => {}
+                Modal::Effects | Modal::Changelog(_) => {}
                 Modal::Rename { old, text } => {
                     if app::rename_profile(&mut self.store, &old, &text) {
                         self.dirty = true;
@@ -1391,7 +1397,9 @@ impl eframe::App for Nexo {
         self.titlebar(ui, r);
         let main = Rect::from_min_max(Pos2::new(r.left() + self.t.sidebar_w + 24.0, r.top() + 56.0), Pos2::new(r.right() - 24.0, r.bottom() - 24.0));
         let head = Rect::from_min_max(main.min, Pos2::new(main.right(), main.top() + 56.0));
-        self.header(ui, head);
+        // El título de Ajustes va con su columna, para que empiecen en el mismo sitio.
+        let title = if self.page == Page::Settings { head.with_min_x(pages::settings_column(head).0) } else { head };
+        self.header(ui, title);
         let content = Rect::from_min_max(Pos2::new(main.left(), head.bottom() + 24.0), main.max);
         match self.page {
             Page::Home => self.page_home(ui, content, now),
@@ -1471,6 +1479,7 @@ mod tests {
                     Page::Home => nexo.page_home(ui, c, 0.0),
                     Page::Lights => nexo.page_lights(ui, c, 0.0),
                     Page::Devices => nexo.page_devices(ui, c, 0.0),
+                    Page::Settings => nexo.page_settings(ui, c),
                     _ => {}
                 }
                 nexo.modal(ui, r);
