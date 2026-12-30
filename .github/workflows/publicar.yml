@@ -1,0 +1,45 @@
+# Cada vez que sube la versión de Cargo.toml: pruebas, compilación y versión nueva en GitHub.
+# Nexo la descarga y se actualiza solo.
+name: Publicar
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publicar
+
+jobs:
+  publicar:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: ¿Es una versión nueva?
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "(\d+\.\d+\.\d+)"').Groups[1].Value
+          if (-not $v) { throw 'Cargo.toml no tiene versión' }
+          $tags = @(gh release list --limit 200 --json tagName --jq '.[].tagName')
+          if ($LASTEXITCODE) { throw 'No se han podido leer las versiones publicadas' }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "nueva=$(($tags -notcontains "v$v").ToString().ToLower())" >> $env:GITHUB_OUTPUT
+      - name: Pruebas
+        run: cargo test --locked --workspace --exclude nexo-ram
+      - name: Compilar
+        if: steps.v.outputs.nueva == 'true'
+        run: cargo build --locked --release -p nexo -p nexo-agent
+      - name: Publicar
+        if: steps.v.outputs.nueva == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.v.outputs.version }}
+        run: ./scripts/version.ps1 -Version $env:V -From target/release -Out salida && gh release create "v$env:V" --target $env:GITHUB_SHA --title "Nexo $env:V" --notes-file salida/notas.md salida/nexo.exe salida/nexo-agent.exe salida/version.toml

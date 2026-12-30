@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = ["crates/hub-core", "crates/hub-devices", "crates/hub-system", "crates/nexo", "crates/nexo-agent", "crates/nexo-ram", "crates/nexo-cpu"]
+
+[workspace.package]
+edition = "2021"
+version = "0.2.0"
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+thiserror = "2"
+tempfile = "3"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

@@ -1,0 +1,21 @@
+//! Aparatos del PC: transporte, protocolos y detección.
+pub mod cooling;
+pub mod apps;
+pub mod conflict;
+pub mod cpu;
+pub mod cputemp;
+pub mod disks;
+pub mod dryrun;
+pub mod gigabyte_gpu;
+pub mod govee;
+pub mod gpu;
+pub mod ds4;
+pub mod lianli;
+pub mod lock;
+pub mod logitech;
+pub mod msi;
+pub mod nvapi_i2c;
+pub mod ozone;
+pub mod ram;
+pub mod registry;
+pub mod transport;

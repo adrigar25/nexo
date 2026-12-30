@@ -1,0 +1,20 @@
+[package]
+name = "hub-devices"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[features]
+# Expone FakeTransport a otros crates para sus tests.
+fake = []
+
+[dependencies]
+hub-core = { path = "../hub-core" }
+hidapi = { version = "2", default-features = false, features = ["windows-native"] }
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+nvml-wrapper = "0.13.0"
+libloading = "0.8"
+
+[dev-dependencies]
+tempfile.workspace = true

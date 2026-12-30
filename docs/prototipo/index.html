@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Nexo — prototipo</title>
+<style>
+:root{
+  --t1:rgba(255,255,255,.92);--t2:rgba(255,255,255,.60);--t3:rgba(255,255,255,.38);
+  --glass:linear-gradient(180deg,rgba(255,255,255,.085),rgba(255,255,255,.035));
+  --accent:#ff6a1a;--gap:16px;--pad:20px;--r:20px;--r2:12px;--warn:#ffb35c;--ok:#5be39a;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:#050507;font-family:"Segoe UI Variable Text","Segoe UI",sans-serif;color:var(--t1);display:grid;place-items:center;overflow:hidden;font-size:13px;-webkit-font-smoothing:antialiased}
+.ico{font-family:"Segoe Fluent Icons","Segoe MDL2 Assets";font-style:normal;line-height:1}
+.win{position:relative;width:1280px;height:800px;border-radius:12px;overflow:hidden;background:#0b0b10;box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.06)}
+.bg{position:absolute;inset:0;pointer-events:none}
+.blob{position:absolute;width:640px;height:640px;border-radius:50%;filter:blur(100px);transition:background .5s,opacity .5s}
+.scrim{position:absolute;inset:0;background:radial-gradient(120% 90% at 50% 35%,rgba(10,10,14,.40),rgba(10,10,14,.80))}
+.glass{background:var(--glass);border-radius:var(--r);position:relative;box-shadow:0 10px 30px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.16),inset 0 -1px 0 rgba(0,0,0,.25),inset 0 0 0 1px rgba(255,255,255,.08)}
+.tile{background:rgba(255,255,255,.05);border-radius:var(--r2);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+.layout{position:absolute;inset:0;display:grid;grid-template-columns:236px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.tb{position:absolute;top:0;right:0;height:40px;display:flex;z-index:5}
+.tb span{width:46px;display:grid;place-items:center;font-size:10px;color:var(--t2)}
+.tb span:hover{background:rgba(255,255,255,.06)}.tb span:last-child:hover{background:#c42b1c;color:#fff}
+.side{margin:12px 0 12px 12px;padding:20px 12px 12px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:10px;height:32px;padding:0 12px;margin-bottom:24px}
+.brand svg{width:22px;height:22px;flex:none}
+.brand b{font-family:"Segoe UI Variable Display";font-weight:600;font-size:16px;letter-spacing:.3px}
+.nav{display:flex;flex-direction:column;gap:4px}
+.nav a{display:flex;align-items:center;gap:12px;height:40px;padding:0 12px;border-radius:var(--r2);color:var(--t2);font-size:14px;cursor:pointer;position:relative;transition:background .15s,color .15s}
+.nav a .ico{font-size:16px;width:20px;text-align:center}
+.nav a:hover{background:rgba(255,255,255,.05);color:var(--t1)}
+.nav a.on{background:rgba(255,255,255,.09);color:var(--t1)}
+.nav a.on::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;border-radius:3px;background:var(--accent)}
+.nav .badge{margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:rgba(255,179,92,.16);color:var(--warn);font-size:11px;font-weight:600;display:grid;place-items:center}
+.side .grow{flex:1}
+.prof{padding:12px;margin-bottom:4px}
+.prof small{display:block;color:var(--t3);font-size:11px;letter-spacing:.6px;text-transform:uppercase;margin-bottom:6px}
+.prof div{display:flex;align-items:center;gap:8px;font-size:14px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+.main{position:relative;padding:56px 24px 24px;display:flex;flex-direction:column;min-width:0;min-height:0}
+.head{display:flex;align-items:flex-end;justify-content:space-between;height:56px;margin-bottom:24px}
+.head h1{font-family:"Segoe UI Variable Display";font-weight:600;font-size:28px;line-height:34px;letter-spacing:-.2px}
+.head p{color:var(--t2);font-size:13px;line-height:18px;margin-top:4px}
+.seg{display:flex;padding:4px;border-radius:12px;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+.seg button{all:unset;cursor:pointer;height:28px;padding:0 14px;border-radius:8px;font-size:13px;color:var(--t2);display:grid;place-items:center;transition:all .15s}
+.seg button.on{background:rgba(255,255,255,.13);color:var(--t1);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 2px 8px rgba(0,0,0,.25)}
+.seg.full{width:100%}.seg.full button{flex:1;padding:0}
+.page{flex:1;min-height:0}.page:not(.on){display:none!important}
+.g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap);height:100%}
+.span2{grid-column:span 2}.span3{grid-column:span 3}.span4{grid-column:span 4}
+.label{font-size:11px;letter-spacing:.7px;text-transform:uppercase;color:var(--t3)}
+.card{padding:var(--pad);display:flex;flex-direction:column;min-height:0}
+.ch{display:flex;align-items:center;justify-content:space-between;height:24px;margin-bottom:16px}
+.ch b{font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px}
+.ch b .ico{font-size:15px;color:var(--t2)}
+.tag{font-size:11px;height:22px;padding:0 8px;border-radius:7px;background:rgba(255,255,255,.08);color:var(--t2);display:inline-flex;gap:5px;align-items:center;flex:none;white-space:nowrap}
+.tag .ico{font-size:10px}.tag.warn{background:rgba(255,179,92,.14);color:var(--warn)}.tag.ok{background:rgba(91,227,154,.12);color:var(--ok)}
+.btn{all:unset;cursor:pointer;height:30px;padding:0 12px;font-size:12px;border-radius:9px;background:rgba(255,255,255,.07);color:var(--t1);display:inline-flex;gap:6px;align-items:center;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);white-space:nowrap;transition:background .15s}
+.btn:hover{background:rgba(255,255,255,.12)}.btn .ico{font-size:12px}
+.stat{height:184px}
+.stat .rows .it{height:36px}.stat:has(.rows) .ch{margin-bottom:8px}
+.big{font-family:"Segoe UI Variable Display";font-weight:300;font-size:44px;line-height:48px;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+.big sup{font-size:18px;color:var(--t2);font-weight:400;vertical-align:top;margin-left:3px;line-height:28px}
+.meta{margin-top:auto;display:flex;gap:16px;font-size:12px;color:var(--t2);white-space:nowrap}
+.meta b{color:var(--t1);font-weight:500;margin-left:4px}
+.bar{height:6px;border-radius:6px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:auto}
+.bar i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,rgba(255,255,255,.5),rgba(255,255,255,.9))}
+.cores{display:flex;gap:3px;align-items:flex-end;height:28px;margin-top:auto;margin-bottom:12px}
+.cores i{flex:1;border-radius:2px;background:#fff}
+.rows .it{display:flex;align-items:center;gap:12px;height:44px;border-top:1px solid rgba(255,255,255,.06)}
+.rows .it:first-child{border-top:0}
+.rows .it>.ico{width:28px;height:28px;border-radius:8px;background:rgba(255,255,255,.06);display:grid;place-items:center;font-size:13px;color:var(--t2);flex:none}
+.rows .it span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rows .it em{font-style:normal;color:var(--t2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.warnc{color:var(--warn)!important}
+.col{display:flex;flex-direction:column;gap:var(--gap);min-height:0}
+.col>.card{flex:1}
+.scene{flex:1;min-height:0;border-radius:14px;background:radial-gradient(100% 120% at 50% 0%,rgba(255,255,255,.04),rgba(0,0,0,.25));box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);position:relative;overflow:hidden}
+.scene svg{position:absolute;inset:0;width:100%;height:100%}
+.hot{cursor:pointer}
+.hot:hover .body{stroke:rgba(255,255,255,.35)}
+.hot.sel .body{stroke:rgba(255,255,255,.75);stroke-width:1.5}
+.lit{fill:var(--c);filter:drop-shadow(0 0 5px var(--c)) drop-shadow(0 0 12px var(--c));transition:fill .3s}
+.ring{stroke:var(--c);filter:drop-shadow(0 0 4px var(--c)) drop-shadow(0 0 10px var(--c));transition:stroke .3s}
+.off .lit,.off .ring{filter:none}
+.fx1 .lit,.fx1 .ring{animation:breath 3s ease-in-out infinite}
+.fx2 .lit,.fx2 .ring{animation:rainbow 5s linear infinite}
+@keyframes breath{0%,100%{opacity:1}50%{opacity:.15}}
+@keyframes rainbow{to{filter:drop-shadow(0 0 5px var(--c)) hue-rotate(360deg)}}
+.slbl{font:500 11px "Segoe UI Variable Text";fill:rgba(255,255,255,.4);letter-spacing:.8px}
+.scene .pill{position:absolute;top:12px;left:12px;display:flex;align-items:center;gap:10px;height:36px;padding:0 6px 0 12px;border-radius:18px;background:rgba(20,20,26,.6);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1);font-size:12px;z-index:2}
+.switch{width:40px;height:22px;border-radius:11px;background:rgba(255,255,255,.16);position:relative;cursor:pointer;transition:background .2s;flex:none}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .2s;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.switch.on{background:var(--accent)}.switch.on::after{left:21px}
+.qs{display:flex;gap:8px;align-items:center;margin-top:16px}
+.qs i{width:24px;height:24px;border-radius:50%;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25);transition:transform .15s;flex:none}
+.qs i:hover{transform:scale(1.12)}
+.lstack{display:flex;flex-direction:column;gap:var(--gap);min-height:0}
+.lstack .scene-card{flex:1}
+.devgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap)}
+.dev{height:72px;padding:0 16px;display:flex;gap:12px;align-items:center;cursor:pointer;transition:box-shadow .2s}
+.dev.sel{box-shadow:0 10px 30px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.2),inset 0 0 0 1.5px rgba(255,255,255,.5)}
+.dev .sw{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;position:relative;flex:none}
+.dev .sw::before{content:"";position:absolute;inset:0;border-radius:10px;background:var(--c);opacity:.2}
+.dev .sw::after{content:"";position:absolute;inset:0;border-radius:10px;box-shadow:inset 0 0 0 1px var(--c);opacity:.55}
+.dev .sw .ico{position:relative;font-size:16px}
+.dev .txt{flex:1;min-width:0}.dev b{display:block;font-weight:600;font-size:13px}
+.dev small{display:block;font-size:12px;color:var(--t2);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.editor{gap:16px}
+.editor .ch{margin-bottom:0}
+.edsub{color:var(--t2);font-size:12px;line-height:16px;height:32px;margin-top:-8px}
+.sv{height:160px;border-radius:12px;position:relative;cursor:crosshair;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12);flex:none}
+.sv .k,.hue .k{position:absolute;width:18px;height:18px;border-radius:50%;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.5);transform:translate(-50%,-50%);pointer-events:none}
+.hue{height:12px;border-radius:6px;position:relative;cursor:pointer;background:linear-gradient(90deg,red,#ff0,lime,cyan,blue,#f0f,red);box-shadow:inset 0 0 0 1px rgba(255,255,255,.15);flex:none}
+.hue .k{top:50%}
+.hexrow{display:flex;gap:8px;align-items:center}
+.prev{width:32px;height:32px;border-radius:9px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.2);flex:none}
+.hex{flex:1;min-width:0;height:32px;border-radius:9px;background:rgba(255,255,255,.06);border:0;color:var(--t1);padding:0 12px;font:500 13px "Segoe UI Variable Text";box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);outline:none}
+.editor .qs{margin-top:0;justify-content:space-between;gap:0}.editor .qs i{width:18px;height:18px}
+#fx{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.slider{display:flex;flex-direction:column;gap:8px}
+.slider .l{display:flex;justify-content:space-between;font-size:12px;color:var(--t2)}
+input[type=range]{-webkit-appearance:none;width:100%;height:6px;border-radius:6px;background:linear-gradient(90deg,rgba(255,255,255,.75) var(--p,50%),rgba(255,255,255,.1) var(--p,50%));outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.5);cursor:pointer}
+.linkrow{display:flex;align-items:center;gap:12px;height:44px;padding:0 12px;font-size:12px;margin-top:auto}
+.linkrow span{flex:1}
+.devs{overflow:auto;align-content:start;height:auto;max-height:100%;padding-right:2px}
+.devs::-webkit-scrollbar{width:6px}.devs::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:3px}
+.dcard{gap:16px}
+.dh{display:flex;gap:16px;align-items:center}
+.photo{width:132px;height:96px;flex:none;border-radius:14px;background:radial-gradient(90% 90% at 50% 30%,rgba(255,255,255,.07),rgba(0,0,0,.2));box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);display:grid;place-items:center}
+.photo svg{width:112px;height:80px}
+.dh .txt{flex:1;min-width:0}.dh b{font-size:15px;font-weight:600;display:block}.dh small{display:block;color:var(--t2);font-size:12px;margin-top:4px}
+.dh .tags{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.kv{display:flex;justify-content:space-between;align-items:center;height:28px;font-size:13px;color:var(--t2)}.kv b{color:var(--t1);font-weight:500}
+.kvs{display:flex;flex-direction:column}
+.dfoot{display:flex;justify-content:space-between;align-items:center;padding-top:12px;border-top:1px solid rgba(255,255,255,.06);margin-top:auto}
+.dfoot span{color:var(--t2);font-size:12px}
+.soon{opacity:.55}
+.utable{width:100%;border-collapse:collapse}
+.utable th{text-align:left;font-weight:400;font-size:11px;letter-spacing:.7px;text-transform:uppercase;color:var(--t3);height:32px;padding:0 12px}
+.utable td{height:60px;padding:0 12px;border-top:1px solid rgba(255,255,255,.06);font-variant-numeric:tabular-nums;white-space:nowrap}
+.utable td:first-child,.utable th:first-child{padding-left:0}.utable td:last-child,.utable th:last-child{padding-right:0;text-align:right}
+.comp{display:flex;align-items:center;gap:12px}
+.comp .ico{width:32px;height:32px;border-radius:9px;background:rgba(255,255,255,.06);display:grid;place-items:center;font-size:14px;color:var(--t2)}
+.comp b{font-weight:600;display:block}.comp small{color:var(--t2);font-size:12px}
+.note{display:flex;gap:12px;align-items:center;padding:12px 16px;font-size:12px;color:var(--t2)}
+.note .ico{font-size:16px;color:var(--t1)}
+.profs{align-content:start;height:auto}
+.pcard{gap:16px;cursor:pointer;transition:box-shadow .2s}
+.pcard .pv{height:112px;border-radius:14px;position:relative;overflow:hidden;background:#0c0c11;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+.pcard .pv i{position:absolute;width:130px;height:130px;border-radius:50%;filter:blur(32px)}
+.pcard .pt{display:flex;justify-content:space-between;align-items:center}
+.pcard b{font-weight:600;font-size:14px}.pcard small{color:var(--t2);font-size:12px;display:block;margin-top:2px}
+.pcard.on{box-shadow:0 10px 30px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.2),inset 0 0 0 1.5px rgba(255,255,255,.5)}
+.newp{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--t2);border:1.5px dashed rgba(255,255,255,.15);border-radius:var(--r);min-height:204px;cursor:pointer}
+.newp .ico{font-size:20px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+<defs>
+ <symbol id="s-gpu" viewBox="0 0 270 84">
+  <rect class="body" x="1" y="10" width="268" height="72" rx="9" fill="#17171d" stroke="rgba(255,255,255,.16)"/>
+  <rect x="1" y="10" width="268" height="12" rx="6" fill="#1d1d24"/>
+  <rect class="lit" x="14" y="2" width="200" height="5" rx="2.5"/>
+  <rect class="lit" x="226" y="2" width="30" height="5" rx="2.5"/>
+  <g fill="#0e0e12" stroke="rgba(255,255,255,.12)"><circle cx="52" cy="50" r="27"/><circle cx="135" cy="50" r="27"/><circle cx="218" cy="50" r="27"/></g>
+  <g fill="none" stroke="rgba(255,255,255,.10)" stroke-width="9" stroke-dasharray="7 5"><circle cx="52" cy="50" r="18"/><circle cx="135" cy="50" r="18"/><circle cx="218" cy="50" r="18"/></g>
+  <g fill="#24242c"><circle cx="52" cy="50" r="7"/><circle cx="135" cy="50" r="7"/><circle cx="218" cy="50" r="7"/></g>
+ </symbol>
+ <symbol id="s-board" viewBox="0 0 180 170">
+  <rect class="body" x="1" y="1" width="178" height="168" rx="6" fill="#111116" stroke="rgba(255,255,255,.14)"/>
+  <rect x="8" y="8" width="30" height="70" rx="4" fill="#1c1c23"/>
+  <rect x="56" y="22" width="46" height="46" rx="4" fill="#1a1a21" stroke="rgba(255,255,255,.1)"/>
+  <g fill="#202028"><rect x="118" y="12" width="6" height="66" rx="2"/><rect x="128" y="12" width="6" height="66" rx="2"/><rect x="138" y="12" width="6" height="66" rx="2"/><rect x="148" y="12" width="6" height="66" rx="2"/></g>
+  <g fill="rgba(255,255,255,.22)"><rect x="128" y="12" width="6" height="6" rx="2"/><rect x="148" y="12" width="6" height="6" rx="2"/></g>
+  <rect x="10" y="100" width="160" height="6" rx="2" fill="#24242c"/>
+  <rect x="10" y="138" width="110" height="5" rx="2" fill="#202028"/>
+  <rect x="122" y="118" width="44" height="34" rx="5" fill="#1b1b22" stroke="rgba(255,255,255,.08)"/>
+  <rect class="lit" x="172" y="104" width="3" height="56" rx="1.5"/>
+  <rect class="lit" x="128" y="154" width="32" height="3" rx="1.5"/>
+ </symbol>
+ <symbol id="s-rad" viewBox="0 0 270 64">
+  <rect class="body" x="1" y="1" width="268" height="62" rx="8" fill="#141419" stroke="rgba(255,255,255,.14)"/>
+  <g fill="#0d0d11"><circle cx="47" cy="32" r="25"/><circle cx="135" cy="32" r="25"/><circle cx="223" cy="32" r="25"/></g>
+  <g class="ring" fill="none" stroke-width="2.5"><circle cx="47" cy="32" r="25"/><circle cx="135" cy="32" r="25"/><circle cx="223" cy="32" r="25"/></g>
+  <g fill="none" stroke="rgba(255,255,255,.09)" stroke-width="9" stroke-dasharray="6 5"><circle cx="47" cy="32" r="15"/><circle cx="135" cy="32" r="15"/><circle cx="223" cy="32" r="15"/></g>
+ </symbol>
+ <symbol id="s-pump" viewBox="0 0 60 60">
+  <circle class="body" cx="30" cy="30" r="27" fill="#15151b" stroke="rgba(255,255,255,.16)"/>
+  <circle class="ring" cx="30" cy="30" r="20" fill="none" stroke-width="3"/>
+  <circle class="ring" cx="30" cy="30" r="12" fill="none" stroke-width="1.5" opacity=".6"/>
+ </symbol>
+ <symbol id="s-kb" viewBox="0 0 280 92">
+  <ellipse class="lit" cx="140" cy="84" rx="128" ry="4" opacity=".55"/>
+  <rect class="body" x="1" y="6" width="278" height="76" rx="9" fill="#16161c" stroke="rgba(255,255,255,.16)"/>
+  <g id="keys"></g>
+ </symbol>
+ <symbol id="s-mouse" viewBox="0 0 50 84">
+  <path class="body" d="M25 2C11 2 3 14 3 32v22c0 16 9 28 22 28s22-12 22-28V32C47 14 39 2 25 2z" fill="#17171d" stroke="rgba(255,255,255,.16)"/>
+  <path d="M25 2v26M3 30h44" stroke="rgba(255,255,255,.10)" fill="none"/>
+  <rect x="22" y="10" width="6" height="12" rx="3" fill="#2a2a33"/>
+  <circle cx="25" cy="60" r="3" fill="rgba(255,255,255,.18)"/>
+ </symbol>
+ <symbol id="s-ds4" viewBox="0 0 180 110">
+  <path class="body" d="M38 18C60 10 120 10 142 18c10 4 16 12 20 26l12 40c4 16-6 24-18 22-9-2-14-10-20-22H44c-6 12-11 20-20 22-12 2-22-6-18-22l12-40c4-14 10-22 20-26z" fill="#17171d" stroke="rgba(255,255,255,.16)"/>
+  <rect class="lit" x="64" y="10" width="52" height="4" rx="2"/>
+  <rect x="64" y="22" width="52" height="30" rx="5" fill="#111116" stroke="rgba(255,255,255,.1)"/>
+  <g fill="#0f0f13" stroke="rgba(255,255,255,.12)"><circle cx="64" cy="70" r="11"/><circle cx="116" cy="70" r="11"/></g>
+  <g fill="rgba(255,255,255,.18)"><rect x="34" y="34" width="6" height="16" rx="1.5"/><rect x="29" y="39" width="16" height="6" rx="1.5"/><circle cx="146" cy="34" r="3.5"/><circle cx="138" cy="42" r="3.5"/><circle cx="154" cy="42" r="3.5"/><circle cx="146" cy="50" r="3.5"/></g>
+ </symbol>
+ <symbol id="s-head" viewBox="0 0 110 104">
+  <path class="body" d="M14 64C14 30 32 10 55 10s41 20 41 54" fill="none" stroke="#2c2c35" stroke-width="8" stroke-linecap="round"/>
+  <rect class="body" x="4" y="54" width="24" height="44" rx="11" fill="#17171d" stroke="rgba(255,255,255,.16)"/>
+  <rect class="body" x="82" y="54" width="24" height="44" rx="11" fill="#17171d" stroke="rgba(255,255,255,.16)"/>
+ </symbol>
+</defs>
+</svg>
+
+<div class="win">
+ <div class="bg"><div class="blob" id="b0" style="left:-140px;top:-200px"></div><div class="blob" id="b1" style="right:-200px;top:80px"></div><div class="blob" id="b2" style="left:380px;bottom:-360px"></div><div class="scrim"></div></div>
+ <div class="tb"><span class="ico">&#xE921;</span><span class="ico">&#xE922;</span><span class="ico">&#xE8BB;</span></div>
+ <div class="layout">
+  <aside class="side glass">
+   <div class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6" opacity=".55"/></svg><b>Nexo</b></div>
+   <nav class="nav" id="nav">
+    <a data-p="home" class="on"><i class="ico">&#xE80F;</i>Inicio</a>
+    <a data-p="lights"><i class="ico">&#xEA80;</i>Iluminación</a>
+    <a data-p="devs"><i class="ico">&#xE772;</i>Dispositivos</a>
+    <a data-p="updates"><i class="ico">&#xE895;</i>Actualizaciones<span class="badge">3</span></a>
+    <a data-p="profs"><i class="ico">&#xE716;</i>Perfiles</a>
+   </nav>
+   <div class="grow"></div>
+   <div class="prof tile"><small>Perfil activo</small><div><span class="dot"></span><span id="pname">Normal</span></div></div>
+   <nav class="nav"><a><i class="ico">&#xE713;</i>Ajustes</a></nav>
+  </aside>
+
+  <main class="main">
+   <div class="head"><div><h1 id="title">Inicio</h1><p id="sub">Todo tu PC de un vistazo</p></div>
+    <div class="seg" id="profseg"><button class="on">Normal</button><button>Jugando</button><button>Apagado</button></div></div>
+
+   <section class="page on" id="home"><div class="g4" style="grid-template-rows:auto minmax(0,1fr)">
+    <div class="card glass stat"><div class="ch"><b><i class="ico">&#xE7F4;</i>Gráfica</b></div><div class="big">36<sup>°C</sup></div><div class="meta"><span>Uso<b>2%</b></span><span>Consumo<b>18 W</b></span><span>Vent.<b>0%</b></span></div></div>
+    <div class="card glass stat"><div class="ch"><b><i class="ico">&#xE9F5;</i>Procesador</b></div><div class="big">17<sup>%</sup></div><div class="cores" id="cores"></div><div class="meta" style="margin-top:0"><span>Frecuencia<b>3,7 GHz</b></span><span>Hilos<b>12</b></span></div></div>
+    <div class="card glass stat"><div class="ch"><b><i class="ico">&#xE950;</i>Memoria de vídeo</b></div><div class="big">1,1<sup>/ 12 GB</sup></div><div class="bar"><i style="width:9%"></i></div></div>
+    <div class="card glass stat"><div class="ch"><b><i class="ico">&#xE83F;</i>Baterías</b></div>
+     <div class="rows"><div class="it"><i class="ico">&#xE962;</i><span>Ratón</span><em class="warnc">20%</em></div><div class="it"><i class="ico">&#xE7FC;</i><span>Mando</span><em>100%</em></div><div class="it"><i class="ico">&#xE7F6;</i><span>Cascos</span><em>—</em></div></div></div>
+    <div class="card glass span3"><div class="ch"><b><i class="ico">&#xEA80;</i>Tu equipo</b><span class="tag" id="synctag"></span></div>
+     <div class="scene" id="scene-home"></div>
+     <div class="qs" id="quick"><span class="label" style="margin-right:8px">Todo de un color</span></div></div>
+    <div class="col">
+     <div class="card glass"><div class="ch"><b><i class="ico">&#xEDA2;</i>Discos</b></div>
+      <div class="rows"><div class="it"><i class="ico">&#xEDA2;</i><span>C: y A: · NVMe</span><em>38 °C</em></div><div class="it"><i class="ico">&#xEDA2;</i><span>B: · Disco duro</span><em>38 °C</em></div></div></div>
+     <div class="card glass" style="flex:none;cursor:pointer" onclick="go('updates')"><div class="ch" style="margin-bottom:8px"><b><i class="ico">&#xE895;</i>Actualizaciones</b><span class="tag warn">3</span></div>
+      <div style="color:var(--t2);font-size:12px;line-height:18px">BIOS de la placa y controladores del chipset con más de 2 años.</div></div>
+    </div>
+   </div></section>
+
+   <section class="page" id="lights"><div class="g4">
+    <div class="span3 lstack">
+     <div class="card glass scene-card" style="padding:12px"><div class="scene" id="scene-lights"><div class="pill">Sincronizar todo<div class="switch on" id="syncall"></div></div></div></div>
+     <div class="devgrid" id="grid"></div>
+    </div>
+    <div class="card glass editor">
+     <div class="ch"><b id="edtitle">Todos</b><span class="tag" id="edtag"></span></div>
+     <div class="edsub" id="edsub"></div>
+     <div class="sv" id="sv"><div class="k" id="svk"></div></div>
+     <div class="hue" id="hue"><div class="k" id="huek"></div></div>
+     <div class="hexrow"><div class="prev" id="prev"></div><input class="hex" id="hex" value="#FF6A1A"></div>
+     <div class="qs" id="ps"></div>
+     <div class="seg full" id="fx"><button class="on">Fijo</button><button>Respirar</button><button>Arcoíris</button><button>Apagado</button></div>
+     <div class="slider"><div class="l"><span>Brillo</span><span id="bv">80%</span></div><input type="range" id="br" min="0" max="100" value="80"></div>
+     <div class="linkrow tile" id="linkrow"><i class="ico">&#xE71B;</i><span>Sincronizado con los demás</span><div class="switch on" id="linksw"></div></div>
+    </div>
+   </div></section>
+
+   <section class="page" id="devs"><div class="g4 devs" id="devcards"></div></section>
+
+   <section class="page" id="updates"><div class="g4" style="grid-template-rows:minmax(0,1fr) auto">
+    <div class="card glass span4" style="overflow:auto">
+     <table class="utable"><thead><tr><th>Componente</th><th>Instalada</th><th>Fecha</th><th>Estado</th><th></th></tr></thead><tbody id="ubody"></tbody></table>
+    </div>
+    <div class="note glass span4"><i class="ico">&#xE72E;</i>Nexo no instala firmware ni BIOS: te dice qué versión tienes y abre la herramienta oficial de cada marca para actualizar con seguridad.</div>
+   </div></section>
+
+   <section class="page" id="profs"><div class="g4 profs" id="pgrid"></div></section>
+  </main>
+ </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const hsv2hex=(h,s,v)=>{let f=(n,k=(n+h*6)%6)=>v-v*s*Math.max(Math.min(k,4-k,1),0);return'#'+[f(5),f(3),f(1)].map(x=>Math.round(x*255).toString(16).padStart(2,'0')).join('').toUpperCase()};
+const hex2hsv=hex=>{let r=parseInt(hex.slice(1,3),16)/255,g=parseInt(hex.slice(3,5),16)/255,b=parseInt(hex.slice(5,7),16)/255,M=Math.max(r,g,b),m=Math.min(r,g,b),d=M-m,h=0;if(d){h=M==r?((g-b)/d)%6:M==g?(b-r)/d+2:(r-g)/d+4;h/=6;if(h<0)h+=1}return{h,s:M?d/M:0,v:M}};
+(()=>{let k='',rows=[[14,1],[14,1],[13,1.1],[12,1.2],[8,1.6]];rows.forEach(([n,w],r)=>{let kw=17*w,x=10+(r==4?40:r*3);for(let i=0;i<n;i++){k+=`<rect class="lit" x="${x.toFixed(1)}" y="${13+r*13.4}" width="${(kw-3).toFixed(1)}" height="10" rx="2" opacity=".32"/>`;x+=kw+1.2}});document.getElementById('keys').innerHTML=k})();
+(()=>{[22,8,31,12,5,40,9,14,6,18,27,11].forEach(v=>{let i=document.createElement('i');i.style.height=(6+v*.55)+'px';i.style.opacity=.25+v/70;$('cores').appendChild(i)})})();
+
+const D=[
+ {id:'gpu',n:'Gráfica',full:'Gigabyte RTX 4070 GAMING OC',ic:'\uE7F4',sym:'s-gpu',lights:1,st:'Bloqueada',app:'Control Center'},
+ {id:'board',n:'Placa',full:'MSI MPG B550 Gaming Plus',ic:'\uE950',sym:'s-board',lights:1,st:'Bloqueada',app:'MSI Center'},
+ {id:'aio',n:'Refrigeración',full:'Lian Li Galahad II Trinity',ic:'\uE9CA',sym:'s-rad',lights:1,st:'Próximamente',app:'L-Connect 3'},
+ {id:'kb',n:'Teclado',full:'Ozone Battle Royale',ic:'\uE765',sym:'s-kb',lights:1,st:'Próximamente',app:'Ozone'},
+ {id:'ds4',n:'Mando',full:'DualShock 4 · USB',ic:'\uE7FC',sym:'s-ds4',lights:1,st:'Barra de luz',app:null},
+ {id:'mouse',n:'Ratón',full:'Logitech LIGHTSPEED',ic:'\uE962',sym:'s-mouse',lights:0,st:'Sin luces',app:'G HUB'},
+ {id:'head',n:'Cascos',full:'Logitech PRO X 2 LIGHTSPEED',ic:'\uE7F6',sym:'s-head',lights:0,st:'Sin luces',app:'G HUB'},
+];
+const L=D.filter(d=>d.lights);
+let common={h:22/360,s:.9,v:1,fx:0,b:80},sel=null;
+L.forEach(d=>{d.l=1;d.own={...common}});
+const st=d=>(d&&!d.l)?d.own:common;
+const col=d=>{let s=d.lights?st(d):null;if(!s||s.fx==3||s.b==0)return'#2a2a31';return hsv2hex(s.h,s.s,s.v)};
+const cur=()=>st(sel);
+
+function g(id,inner){return`<g class="hot dg" data-id="${id}">${inner}</g>`}
+function sceneSVG(){return`<svg viewBox="0 0 760 330" preserveAspectRatio="xMidYMid meet">
+ <line x1="20" y1="302" x2="740" y2="302" stroke="rgba(255,255,255,.08)"/>
+ <rect x="40" y="22" width="300" height="280" rx="16" fill="rgba(255,255,255,.025)" stroke="rgba(255,255,255,.14)"/>
+ ${g('aio','<use href="#s-rad" x="55" y="34" width="270" height="64"/>')}
+ ${g('board','<use href="#s-board" x="60" y="104" width="201" height="190"/>')}
+ ${g('aio','<use href="#s-pump" x="121" y="129" width="54" height="54"/>')}
+ ${g('gpu','<use href="#s-gpu" x="58" y="190" width="230" height="72"/>')}
+ ${g('head','<use href="#s-head" x="388" y="36" width="104" height="98"/>')}
+ ${g('ds4','<use href="#s-ds4" x="532" y="52" width="180" height="110"/>')}
+ ${g('kb','<use href="#s-kb" x="388" y="202" width="280" height="92"/>')}
+ ${g('mouse','<use href="#s-mouse" x="688" y="214" width="44" height="76"/>')}
+ <text class="slbl" x="190" y="322" text-anchor="middle">TORRE</text>
+ <text class="slbl" x="560" y="322" text-anchor="middle">ESCRITORIO</text>
+</svg>`}
+function mountScene(el){let pill=el.querySelector('.pill');el.innerHTML=sceneSVG();if(pill)el.appendChild(pill);el.querySelectorAll('.dg').forEach(e=>e.onclick=ev=>{ev.stopPropagation();let d=D.find(x=>x.id==e.dataset.id);if(el.id=='scene-home')go(d.lights?'lights':'devs');if(d.lights)sel=sel===d&&el.id!='scene-home'?null:d;render()})}
+
+function render(){
+ const linked=L.filter(d=>d.l).length,s=cur(),hex=hsv2hex(s.h,s.s,s.v);
+ document.documentElement.style.setProperty('--accent',hsv2hex(common.h,Math.min(common.s,.85),1));
+ [['b0','gpu'],['b1','ds4'],['b2','board']].forEach(([b,id])=>{let d=D.find(x=>x.id==id),c=col(d),s2=st(d);$(b).style.background=c;$(b).style.opacity=c=='#2a2a31'?.15:.2+.3*s2.b/100});
+ document.querySelectorAll('.dg').forEach(e=>{let d=D.find(x=>x.id==e.dataset.id),s2=d.lights?st(d):{fx:3,b:100};e.style.setProperty('--c',col(d));e.classList.toggle('off',!d.lights||s2.fx==3||s2.b==0);e.classList.toggle('fx1',!!d.lights&&s2.fx==1);e.classList.toggle('fx2',!!d.lights&&s2.fx==2);e.classList.toggle('sel',sel===d)});
+ $('synctag').innerHTML=`<i class="ico">&#xE71B;</i>${linked} de ${L.length} sincronizados`;
+ $('grid').innerHTML=L.map(d=>`<div class="dev glass ${sel===d?'sel':''}" data-id="${d.id}" style="--c:${col(d)}"><div class="sw"><i class="ico">${d.ic}</i></div><div class="txt"><b>${d.n}</b><small>${d.st}</small></div>${d.l?'<span class="tag"><i class="ico">&#xE71B;</i>Sinc.</span>':'<span class="tag">Propio</span>'}</div>`).join('');
+ document.querySelectorAll('.dev').forEach(e=>e.onclick=()=>{let d=D.find(x=>x.id==e.dataset.id);sel=sel===d?null:d;render()});
+ $('edtitle').textContent=sel?sel.n:'Todos';
+ $('edtag').innerHTML=sel?(sel.l?'<i class="ico">&#xE71B;</i>Sinc.':'Propio'):`${linked} aparatos`;
+ $('edsub').textContent=sel?(sel.st=='Bloqueada'?'Cierra '+sel.app+' para controlarla desde aquí':sel.l?'Si lo cambias, cambian todos los sincronizados':'Tiene su propio color'):'Color común de los aparatos sincronizados';
+ $('linkrow').style.visibility=sel?'visible':'hidden';$('linksw').classList.toggle('on',!!(sel&&sel.l));
+ $('syncall').classList.toggle('on',linked==L.length);
+ $('sv').style.background=`linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,${hsv2hex(s.h,1,1)})`;
+ $('svk').style.left=s.s*100+'%';$('svk').style.top=(1-s.v)*100+'%';$('svk').style.background=hex;
+ $('huek').style.left=s.h*100+'%';$('huek').style.background=hsv2hex(s.h,1,1);
+ $('prev').style.background=hex;$('prev').style.boxShadow=`0 0 16px ${hex}88,inset 0 0 0 1px rgba(255,255,255,.2)`;
+ if(document.activeElement!==$('hex'))$('hex').value=hex;
+ $('br').value=s.b;$('br').style.setProperty('--p',s.b+'%');$('bv').textContent=s.b+'%';
+ [...$('fx').children].forEach((b,i)=>b.classList.toggle('on',i==s.fx));
+}
+function drag(el,fn){el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);fn(e);el.onpointermove=fn;el.onpointerup=()=>el.onpointermove=null}}
+drag($('sv'),e=>{let r=$('sv').getBoundingClientRect(),s=cur();s.s=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width));s.v=Math.min(1,Math.max(0,1-(e.clientY-r.top)/r.height));if(s.fx==3)s.fx=0;render()});
+drag($('hue'),e=>{let r=$('hue').getBoundingClientRect(),s=cur();s.h=Math.min(.999,Math.max(0,(e.clientX-r.left)/r.width));if(s.fx==3)s.fx=0;render()});
+$('hex').onchange=e=>{let v=e.target.value.trim();if(!v.startsWith('#'))v='#'+v;if(/^#[0-9a-f]{6}$/i.test(v))Object.assign(cur(),hex2hsv(v));render()};
+$('br').oninput=e=>{cur().b=+e.target.value;render()};
+[...$('fx').children].forEach((b,i)=>b.onclick=()=>{cur().fx=i;render()});
+const presets=['#FF6A1A','#FF2D55','#FF0033','#A100FF','#5A81FF','#00C2FF','#21D4A6','#FFFFFF'];
+$('ps').innerHTML=presets.map(c=>`<i style="background:${c}" data-c="${c}"></i>`).join('');
+$('quick').innerHTML+=presets.map(c=>`<i style="background:${c}" data-c="${c}"></i>`).join('');
+document.querySelectorAll('#ps i').forEach(i=>i.onclick=()=>{let s=cur();Object.assign(s,hex2hsv(i.dataset.c));if(s.fx==3)s.fx=0;render()});
+document.querySelectorAll('#quick i').forEach(i=>i.onclick=()=>{L.forEach(d=>d.l=1);Object.assign(common,hex2hsv(i.dataset.c));if(common.fx==3)common.fx=0;render()});
+$('linksw').onclick=()=>{if(!sel)return;if(sel.l){sel.own={...common};sel.l=0}else sel.l=1;render()};
+$('syncall').onclick=()=>{let all=L.every(d=>d.l);L.forEach(d=>{if(all){d.own={...common};d.l=0}else d.l=1});render()};
+
+const DEV=[
+ {d:'mouse',tags:['LIGHTSPEED','Batería 20%'],rows:[['Frecuencia de sondeo','<b>1000 Hz</b>']],extra:`<div class="slider"><div class="l"><span>DPI</span><span id="dpiv">800</span></div><input type="range" min="100" max="25600" step="50" value="800" style="--p:3%" oninput="dpiv.textContent=this.value;this.style.setProperty('--p',(this.value-100)/255+'%')"></div><div class="seg full"><button>125 Hz</button><button>500 Hz</button><button class="on">1000 Hz</button><button>2000 Hz</button></div>`,ver:'Firmware: lo gestiona G HUB'},
+ {d:'gpu',tags:['12 GB','PCIe 4.0'],rows:[['Temperatura','<b>36 °C</b>'],['Reloj gráfico','<b>210 MHz</b>'],['Reloj memoria','<b>405 MHz</b>'],['Consumo','<b>18 W</b>']],ver:'Controlador NVIDIA 610.88'},
+ {d:'board',tags:['AM4','4 zonas de luz'],rows:[['Luces','<b class="warnc">Cierra MSI Center</b>'],['Procesador','<b>Ryzen 5 5600X</b>']],ver:'BIOS 1.90 · marzo de 2022'},
+ {d:'head',tags:['LIGHTSPEED'],rows:[['Batería','<b>—</b>'],['Ecualizador','<b>En G HUB</b>']],ver:'Controlador 2024.7'},
+ {d:'ds4',tags:['USB','Batería 100%'],rows:[['Barra de luz','<b>Sincronizada</b>']],ver:'Sin actualizaciones'},
+ {d:'aio',tags:['Próximamente'],rows:[['Bomba y ventiladores','<b>Fase 3</b>']],ver:'Firmware: lo gestiona L-Connect 3',soon:1},
+ {d:'kb',tags:['Próximamente'],rows:[['Luces y teclas','<b>Fase 4</b>']],ver:'—',soon:1},
+];
+$('devcards').innerHTML=DEV.map(x=>{let d=D.find(y=>y.id==x.d);return`<div class="card glass span2 dcard ${x.soon?'soon':''}"><div class="dh"><div class="photo"><svg class="dg" data-id="${d.id}" viewBox="0 0 112 80"><use href="#${d.sym}" width="112" height="80"/></svg></div><div class="txt"><b>${d.full}</b><small>${d.n}</small><div class="tags">${x.tags.map(t=>`<span class="tag">${t}</span>`).join('')}</div></div></div><div class="kvs">${x.rows.map(r=>`<div class="kv"><span>${r[0]}</span>${r[1]}</div>`).join('')}</div>${x.extra||''}<div class="dfoot"><span><i class="ico" style="font-size:11px;margin-right:6px">&#xE895;</i>${x.ver}</span>${d.app?`<button class="btn"><i class="ico">&#xE8A7;</i>${d.app}</button>`:''}</div></div>`}).join('');
+
+const U=[
+ ['&#xE950;','BIOS de la placa','MSI MPG B550 Gaming Plus','1.90','17 mar 2022','warn','Más de 4 años','Web de MSI'],
+ ['&#xE9F5;','Controladores del chipset','AMD · Ryzen 5 5600X','varios','2020 – 2024','warn','Varios antiguos','Web de AMD'],
+ ['&#xE7F4;','Controlador de la gráfica','NVIDIA GeForce RTX 4070','610.88','22 jul 2026','','Sin comprobar','NVIDIA App'],
+ ['&#xE7F6;','Cascos','Logitech PRO X 2 LIGHTSPEED','2024.7','15 ago 2024','warn','Más de 2 años','G HUB'],
+ ['&#xE962;','Ratón y receptor','Logitech LIGHTSPEED','—','—','','Lo gestiona G HUB','G HUB'],
+ ['&#xE9CA;','Refrigeración líquida','Lian Li Galahad II Trinity','—','—','','Próximamente','L-Connect 3'],
+];
+$('ubody').innerHTML=U.map(u=>`<tr><td><div class="comp"><i class="ico">${u[0]}</i><div><b>${u[1]}</b><small>${u[2]}</small></div></div></td><td>${u[3]}</td><td style="color:var(--t2)">${u[4]}</td><td><span class="tag ${u[5]}">${u[6]}</span></td><td><button class="btn"><i class="ico">&#xE8A7;</i>${u[7]}</button></td></tr>`).join('');
+
+const P=[{n:'Normal',c:['#ff6a1a','#ff2d55','#ff8a3d'],d:'Naranja suave, 80%'},{n:'Jugando',c:['#ff0033','#a100ff','#ff0066'],d:'Rojo intenso, 100%'},{n:'Apagado',c:['#1e1e22','#18181b','#141417'],d:'Todas las luces apagadas'}];
+function renderProfs(){let a=$('pname').textContent;$('pgrid').innerHTML=P.map((p,i)=>`<div class="card glass pcard ${p.n==a?'on':''}" data-n="${p.n}"><div class="pv">${p.c.map((c,j)=>`<i style="background:${c};left:${-10+j*70}px;top:${j%2?-20:20}px"></i>`).join('')}</div><div class="pt"><div><b>${String(i+1).padStart(2,'0')} · ${p.n}</b><small>${p.d}</small></div>${p.n==a?'<span class="tag ok">Activo</span>':''}</div></div>`).join('')+`<div class="newp"><i class="ico">&#xE710;</i>Nuevo perfil</div>`;document.querySelectorAll('.pcard').forEach(c=>c.onclick=()=>setProf(c.dataset.n))}
+function setProf(n){$('pname').textContent=n;[...$('profseg').children].forEach(b=>b.classList.toggle('on',b.textContent==n));let p=P.find(x=>x.n==n);L.forEach(d=>d.l=1);if(n!='Apagado')Object.assign(common,hex2hsv(p.c[0]));common.fx=n=='Apagado'?3:0;common.b=n=='Apagado'?0:n=='Jugando'?100:80;renderProfs();render()}
+[...$('profseg').children].forEach(b=>b.onclick=()=>setProf(b.textContent));
+
+const titles={home:['Inicio','Todo tu PC de un vistazo'],lights:['Iluminación','Toca un aparato para darle su propio color, o cambia todos a la vez'],devs:['Dispositivos','Ajustes e información de cada aparato'],updates:['Actualizaciones','Qué versión tienes de cada cosa y dónde actualizarla'],profs:['Perfiles','Combinaciones guardadas de luces y ajustes']};
+function go(p){document.querySelectorAll('#nav a').forEach(x=>x.classList.toggle('on',x.dataset.p==p));document.querySelectorAll('.page').forEach(x=>x.classList.toggle('on',x.id==p));$('title').textContent=titles[p][0];$('sub').textContent=titles[p][1]}
+document.querySelectorAll('#nav a').forEach(a=>a.onclick=()=>go(a.dataset.p));
+
+mountScene($('scene-home'));mountScene($('scene-lights'));renderProfs();render();
+function fit(){document.querySelector('.win').style.zoom=Math.min(1,(innerWidth-32)/1280,(innerHeight-32)/800)}fit();onresize=fit;
+</script>
+</body>
+</html>
