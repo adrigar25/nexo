@@ -257,7 +257,7 @@ pub fn components() -> Vec<Component> {
         out.push(row("\u{E74C}", GHUB, "El programa del ratón y los cascos", Some(v), None, "G HUB", system::G_HUB));
     }
     if let Some(v) = program("L-Connect") {
-        out.push(row("\u{E9CA}", LCONNECT, "Programa L-Connect 3", Some(v), None, "L-Connect 3", system::L_CONNECT));
+        out.push(row("\u{E9CA}", LCONNECT, "Programa L-Connect 3", Some(v), None, "Web de Lian Li", system::WEB_LIAN_LI));
     }
     if let Some(v) = program("Ozone_BattleRoyale") {
         let mut c = row("\u{E765}", "Teclado", "Programa de Ozone Battle Royale", Some(v), None, "Ozone", system::OZONE);
@@ -316,6 +316,14 @@ mod tests {
         assert_eq!(highest_after("nada", "v"), None);
         assert_eq!(ghub_line(r#"{ "buildId": "900715", "branch": "staging/2026_8_ghub14", "x": 1 }"#), Some(14));
         assert_eq!(json_text(r#"{"version": "2026.8.1050085"}"#, "version").as_deref(), Some("2026.8.1050085"));
+    }
+
+    #[test]
+    fn the_cooler_leads_to_the_web() {
+        // Su actualizador pregunta a una dirección retirada: abrir el programa no sirve de nada.
+        if let Some(c) = components().iter().find(|c| c.name == LCONNECT) {
+            assert_eq!(c.target, system::WEB_LIAN_LI);
+        }
     }
 
     #[test]

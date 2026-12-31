@@ -1,5 +1,10 @@
 # Cambios de Nexo
 
+## 0.2.7 — 31/12/2026
+El aviso de L-Connect te lleva a donde de verdad está la versión nueva.
+
+- En «Actualizaciones», el botón de la refrigeración abre la web de Lian Li: el actualizador de L-Connect ha dejado de funcionar
+
 ## 0.2.6 — 31/12/2026
 Las luces vuelven a su color cuando el PC se despierta.
 

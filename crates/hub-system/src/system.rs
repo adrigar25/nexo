@@ -25,6 +25,8 @@ pub enum Target {
 
 pub const G_HUB: Target = Target::App(r"C:\Program Files\LGHUB\system_tray\lghub_system_tray.exe");
 pub const L_CONNECT: Target = Target::App(r"C:\Program Files\Lian-Li\L-Connect 3\L-Connect 3.exe");
+/// Su propio actualizador pregunta a una dirección que Lian Li ha retirado: la versión nueva solo está en la web.
+pub const WEB_LIAN_LI: Target = Target::Web("https://lian-li.com/l-connect3/");
 pub const GIGABYTE: Target = Target::App(r"C:\Program Files\GIGABYTE\Control Center\LaunchGCC.exe");
 pub const OZONE: Target = Target::App(r"C:\Program Files\Ozone\BattleRoyale\Ozone_BattleRoyale.exe");
 pub const NVIDIA: Target = Target::App(r"C:\Program Files\NVIDIA Corporation\NVIDIA app\CEF\NVIDIA app.exe");
