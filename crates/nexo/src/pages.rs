@@ -1359,6 +1359,7 @@ impl Nexo {
             w::text_fit(&p, Pos2::new(cols[2], cy), Align2::LEFT_CENTER, &date, cols[3] - cols[2] - 12.0, 13.0, W::Regular, t.t2);
             let (st, tone) = match &comp.check {
                 Check::New(v) => (format!("Nueva: {v}"), Tone::Warn),
+                Check::Optional(v) => (format!("Opcional: {v}"), Tone::Plain),
                 Check::Current => ("Al día".to_string(), Tone::Ok),
                 Check::Asking => ("Comprobando…".to_string(), Tone::Plain),
                 Check::Unknown(why) => (why.to_string(), Tone::Plain),

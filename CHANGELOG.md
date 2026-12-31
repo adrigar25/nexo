@@ -1,5 +1,10 @@
 # Cambios de Nexo
 
+## 0.2.8 — 31/12/2026
+L-Connect deja de salir como algo pendiente.
+
+- En «Actualizaciones», la versión nueva de L-Connect sale como opcional: Nexo ya controla la bomba, los ventiladores y las luces sin él
+
 ## 0.2.7 — 31/12/2026
 El aviso de L-Connect te lleva a donde de verdad está la versión nueva.
 

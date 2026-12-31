@@ -9,6 +9,8 @@ pub enum Check {
     Asking,
     Current,
     New(String),
+    /// Hay una más nueva, pero no hace falta: se dice y no cuenta como pendiente.
+    Optional(String),
     /// No se sabe, y por qué.
     Unknown(&'static str),
 }
@@ -206,11 +208,19 @@ pub fn ask(name: &str, installed: &str) -> Check {
             Err(_) => NO_ANSWER,
         },
         GHUB => verdict(installed, ghub_latest()),
-        LCONNECT => verdict(installed, page("https://lian-li.com/l-connect3/").and_then(|t| highest_after(&t, "L-Connect%203-x64-v"))),
+        // Nexo ya lleva la bomba, los ventiladores y las luces sin este programa.
+        LCONNECT => optional(verdict(installed, page("https://lian-li.com/l-connect3/").and_then(|t| highest_after(&t, "L-Connect%203-x64-v")))),
         MOUSE => verdict(installed, logitech_latest("046d_c09b")),
         RECEIVER => verdict(installed, logitech_latest("046d_c547")),
         HEADSET => verdict(installed, logitech_latest("046d_0af7")),
         _ => NO_ANSWER,
+    }
+}
+
+fn optional(c: Check) -> Check {
+    match c {
+        Check::New(v) => Check::Optional(v),
+        c => c,
     }
 }
 
@@ -316,6 +326,13 @@ mod tests {
         assert_eq!(highest_after("nada", "v"), None);
         assert_eq!(ghub_line(r#"{ "buildId": "900715", "branch": "staging/2026_8_ghub14", "x": 1 }"#), Some(14));
         assert_eq!(json_text(r#"{"version": "2026.8.1050085"}"#, "version").as_deref(), Some("2026.8.1050085"));
+    }
+
+    #[test]
+    fn an_optional_program_is_never_pending() {
+        assert_eq!(optional(Check::New("2.2.1".into())), Check::Optional("2.2.1".into()));
+        assert_eq!(optional(Check::Current), Check::Current);
+        assert_eq!(optional(NO_ANSWER), NO_ANSWER);
     }
 
     #[test]
