@@ -1,5 +1,11 @@
 # Cambios de Nexo
 
+## 0.2.6 — 31/12/2026
+Las luces vuelven a su color cuando el PC se despierta.
+
+- Al despertar el PC de la suspensión, Nexo pone otra vez las luces de tu perfil
+- Cada minuto repasa el color de la gráfica, por si lo ha perdido
+
 ## 0.2.5 — 30/12/2026
 Nexo te cuenta qué trae cada versión, y los Ajustes están más ordenados.
 

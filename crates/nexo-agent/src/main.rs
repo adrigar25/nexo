@@ -56,6 +56,7 @@ pub fn parse_args(args: &[String]) -> Result<Mode, String> {
 
 mod battery;
 mod cooling;
+mod lights;
 mod tray;
 mod update;
 

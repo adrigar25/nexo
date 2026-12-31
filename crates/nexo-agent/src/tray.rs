@@ -194,6 +194,10 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             put(false, |m| Shell_NotifyIconW(m, &notify_data(hwnd)).as_bool());
             return LRESULT(0);
         }
+        if crate::lights::is_wake(msg, wp.0) {
+            crate::lights::woke(DRY_RUN);
+            return LRESULT(1);
+        }
         match msg {
             WM_TRAY => {
                 match lp.0 as u32 {
@@ -250,6 +254,7 @@ pub fn run(dry_run: bool) {
         }
         crate::battery::watch(dry_run);
         crate::cooling::watch(dry_run);
+        crate::lights::watch(dry_run);
         crate::update::watch(dry_run);
         if !dry_run {
             hub_system::system::on_session_end(|| {
