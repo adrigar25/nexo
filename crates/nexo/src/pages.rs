@@ -20,6 +20,8 @@ use hub_system::updates::{Check, Component};
 mod device;
 #[path = "curve.rs"]
 mod curve;
+#[path = "sticks.rs"]
+mod sticks;
 
 const PRESETS: [Rgb; 8] = [
     Rgb::new(0xFF, 0x6A, 0x1A),

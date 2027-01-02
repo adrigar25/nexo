@@ -196,6 +196,11 @@ pub struct Nexo {
     /// Curva a medio mover, y si se edita la de los ventiladores.
     pub curve_draft: Option<hub_devices::cooling::Curve>,
     pub curve_fan: bool,
+    /// Joysticks del mando en directo, y lo que ignora Steam en cada uno (con el mando y la hora en que se miró).
+    pub sticks: Arc<Mutex<hub_devices::sticks::Live>>,
+    pub steam_zones: Option<(String, Instant, Option<[f32; 2]>)>,
+    /// Solo en la vista previa: en qué punto enseñar la prueba de los joysticks.
+    pub pin_sticks: Option<String>,
     /// Réplica 3D de la torre y si se está viendo en Iluminación.
     /// Salida elegida de `sel`, si ese aparato tiene varias.
     pub zone: Option<&'static str>,
@@ -250,6 +255,9 @@ impl Nexo {
             beat_clock: Instant::now(),
             places,
             wiring: None,
+            sticks: Arc::default(),
+            steam_zones: None,
+            pin_sticks: None,
             quitting: Arc::default(),
             home_asked: Default::default(),
             hwnd: 0,

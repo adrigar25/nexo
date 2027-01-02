@@ -18,4 +18,5 @@ pub mod nvapi_i2c;
 pub mod ozone;
 pub mod ram;
 pub mod registry;
+pub mod sticks;
 pub mod transport;

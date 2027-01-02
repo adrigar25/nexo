@@ -2,6 +2,7 @@
 pub mod battery_icon;
 pub mod selfupdate;
 pub mod startup;
+pub mod steam;
 pub mod mark;
 pub mod memory;
 pub mod remap;

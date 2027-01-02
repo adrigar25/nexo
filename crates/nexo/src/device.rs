@@ -146,6 +146,7 @@ impl Nexo {
             }
             (Part::Mouse, 0) => self.mouse_actions(ui, body),
             (Part::Aio, _) => self.cooling_card(ui, body),
+            (Part::Ds4, _) => self.sticks_card(ui, body),
             _ => self.settings_card(ui, body, part),
         };
         self.keys_h = bottom - top;

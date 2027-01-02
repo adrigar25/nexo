@@ -141,6 +141,7 @@ fn main() -> eframe::Result {
                     }
                     nexo.wiring = Some(w);
                 }
+                nexo.pin_sticks = std::env::var("NEXO_JOYSTICKS").ok();
                 nexo.pin_curve = std::env::var_os("NEXO_CURVA").is_some();
                 nexo.pin_hover = std::env::var("NEXO_RATON").ok().and_then(|v| v.parse::<usize>().ok()).and_then(|i| art::Part::ALL.get(i).copied());
                 if let Ok(v) = std::env::var("NEXO_NOVEDADES") {

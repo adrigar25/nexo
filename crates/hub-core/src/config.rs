@@ -31,6 +31,8 @@ pub struct AppConfig {
     pub tray_battery: bool,
     /// DPI rápidos del ratón.
     pub dpi_presets: Vec<i64>,
+    /// Lo más que se fue solo del centro cada joystick del mando en todas las pruebas, en milésimas.
+    pub sticks: Vec<u16>,
     /// Respiración: hasta dónde se apaga y hasta dónde se enciende, en %.
     pub breath_min: u8,
     pub breath_max: u8,
@@ -53,7 +55,7 @@ pub struct AppConfig {
 impl Default for AppConfig {
     /// Nexo es la app principal: arranca con Windows salvo que se desactive.
     fn default() -> Self {
-        AppConfig { apply_at_login: true, tray: true, tray_battery: false, auto_update: true, enabled: Default::default(), dpi_presets: vec![400, 800, 1600, 3200], remaps: vec![], tower: Default::default(), tower_circle: false, breath_min: 12, breath_max: 100, fade_ms: 800, anim_speed: Default::default(), anim_beat: Default::default() }
+        AppConfig { apply_at_login: true, tray: true, tray_battery: false, auto_update: true, enabled: Default::default(), dpi_presets: vec![400, 800, 1600, 3200], remaps: vec![], sticks: vec![], tower: Default::default(), tower_circle: false, breath_min: 12, breath_max: 100, fade_ms: 800, anim_speed: Default::default(), anim_beat: Default::default() }
     }
 }
 

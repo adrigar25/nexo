@@ -1,5 +1,13 @@
 # Cambios de Nexo
 
+## 0.3.0 — 02/01/2027
+Prueba de joysticks para quitar el drift del mando.
+
+- En la ficha del mando se ven los dos joysticks en directo
+- La prueba mide cuánto se van solos al soltarlos y dice qué zona muerta necesita cada uno
+- Recuerda lo peor de todas las pruebas, porque el drift va y viene
+- Con un botón, Nexo la deja puesta en Steam para ese mando, y con otro añades allí tus juegos de fuera
+
 ## 0.2.8 — 31/12/2026
 L-Connect deja de salir como algo pendiente.
 

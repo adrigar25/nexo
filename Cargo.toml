@@ -4,7 +4,7 @@ members = ["crates/hub-core", "crates/hub-devices", "crates/hub-system", "crates
 
 [workspace.package]
 edition = "2021"
-version = "0.2.8"
+version = "0.3.0"
 license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
